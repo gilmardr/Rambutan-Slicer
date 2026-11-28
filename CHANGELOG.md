@@ -8,6 +8,25 @@ depois **Linux** e por último **macOS**. O que vale para todas as plataformas
 vem em "Todas as plataformas", depois das três. Uma plataforma sem mudanças
 nesta versão aparece com "Nada específico nesta versão".
 
+## [0.7.10] - 2026-11-28
+
+### Windows
+
+Nada específico nesta versão.
+
+### Linux
+
+Nada específico nesta versão.
+
+### macOS
+
+Nada específico nesta versão.
+
+### Todas as plataformas
+
+- Corrige as falhas de tronco nos presets **Sculpture Lattice** e **Fine Lattice**. O cone de contato usa o mesmo comprimento dos outros presets e o corpo acompanha a haste. Os presets mantêm o diâmetro, a penetração e a esfera de contato próprios. Em faces íngremes, os suportes voltam a descer até a plataforma em vez de se apoiarem no próprio modelo, e lajes e nervuras estreitas voltam à cobertura do preset padrão.
+- Ao trocar um preset em treliça por Filigree, Weave, Buttress ou Hollow Core, a raft volta aos valores que tinha antes da treliça. Campos alterados à mão enquanto a treliça estava ativa são mantidos.
+
 ## [0.7.9] - 2026-11-27
 
 ### Todas as plataformas
