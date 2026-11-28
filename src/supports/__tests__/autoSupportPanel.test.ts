@@ -361,7 +361,7 @@ test('the preset strip carries the reference actions, and the footer the commit 
   assert.ok(!visibleText.includes('unsaved changes'), 'the removed dirty strip is still rendered');
 
   const builtIns = getAutoSupportPresets().filter((preset) => preset.isBuiltIn);
-  assert.deepEqual(builtIns.map((preset) => preset.id), ['light', 'medium', 'heavy', 'interior-pillar']);
+  assert.deepEqual(builtIns.map((preset) => preset.id), ['light', 'medium', 'heavy', 'interior-pillar', 'sculpture-lattice', 'fine-lattice']);
 });
 
 test('the modified marker rides on the dirty preset name, and only when it is dirty', () => {
@@ -370,12 +370,12 @@ test('the modified marker rides on the dirty preset name, and only when it is di
   const clean = renderBody();
   assert.ok(clean.includes('aria-label="Auto-support preset"'), 'a clean preset must not be announced as modified');
   assert.ok(!clean.includes('aria-label="Auto-support preset, modified"'));
-  assert.ok(!clean.includes('Light *'), 'a clean preset must not carry the star');
+  assert.ok(!clean.includes('Filigree *'), 'a clean preset must not carry the star');
 
   // A knob edit staged in the draft — the store is still clean — marks the name,
   // because that is what a user means by "this preset is modified".
   const edited = renderBody({ ...getSettings().autoSupport, areaPerSupportMm2: 7 });
-  assert.ok(edited.includes('Light *'), 'a staged knob edit must mark the preset name');
+  assert.ok(edited.includes('Filigree *'), 'a staged knob edit must mark the preset name');
   assert.ok(
     edited.includes('aria-label="Auto-support preset, modified"'),
     'the modified state must be exposed to assistive tech',
@@ -385,7 +385,7 @@ test('the modified marker rides on the dirty preset name, and only when it is di
   // And so does a live block that has drifted from the preset.
   updateAutoSupportSettings({ areaPerSupportMm2: 8 });
   const drifted = renderBody();
-  assert.ok(drifted.includes('Light *'), 'a drifted live block must mark the preset name');
+  assert.ok(drifted.includes('Filigree *'), 'a drifted live block must mark the preset name');
 });
 
 
@@ -478,7 +478,7 @@ test('the panel’s selector offers the profiles a user saved, not only the buil
     options.some((option) => option.value === mine.id && option.label === 'Panel Profile'),
     'a saved profile must be offered under the name it was saved with',
   );
-  assert.equal(options.find((option) => option.value === 'light')?.label, 'Light', 'built-in names stay translated');
+  assert.equal(options.find((option) => option.value === 'light')?.label, 'Filigree', 'built-in names stay translated');
   assert.equal(
     options.find((option) => option.value === mine.id)?.rightContent,
     'Custom',

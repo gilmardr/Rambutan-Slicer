@@ -231,5 +231,5 @@ test('cone bounds respect the actual disk standoff override, fallback normal and
         diskLengthOverride: 10,
         profile: { ...down.profile, type: 'sphere', sphereRadiusRatio: 1.5 },
     });
-    close(getContactConeLowestZ(sphere), 0);
+    close(getContactConeLowestZ(sphere), 0.1 - (0.2 * 1.5) / 2);
 });
