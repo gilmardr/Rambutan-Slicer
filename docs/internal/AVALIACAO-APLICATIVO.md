@@ -52,7 +52,7 @@ O job "Auto-support metrics" (`.github/workflows/test.yml`) falha nos commits `1
 | Padrão | 298 entidades, 128 travamentos, 1312,8 mm³ | 309 entidades, 139 travamentos, 1348,3 mm³ |
 | Grade (`--grid`) | 32 travamentos | 33 travamentos |
 
-Com o `autoBrace.ts` da 0.7.8, a comparação volta a ser idêntica. A causa é uma condição alterada na 0.7.9, que vale para todos os presets, não só para as treliças: o limite superior do apoio inferior passou a ser conferido na altura do próprio apoio (`atZ`), e não na altura do apoio superior (`atZ + dzGuess`). A condição nova está correta e libera ligações diagonais que antes eram recusadas sem motivo. Faltou atualizar `scripts/bench/auto-support-baseline.json` e `scripts/bench/auto-support-baseline-grid.json` no mesmo commit, como o próprio workflow pede.
+Com o `autoBrace.ts` da 0.7.8, a comparação volta a ser idêntica. A causa é uma condição alterada na 0.7.9, que vale para todos os presets, não só para as treliças: o limite superior do apoio inferior passou a ser conferido na altura do próprio apoio (`atZ`), e não na altura do apoio superior (`atZ + dzGuess`). A condição nova está correta e libera ligações diagonais que antes eram recusadas sem motivo. Faltou atualizar `scripts/bench/auto-support-baseline.json` e `scripts/bench/auto-support-baseline-grid.json` no mesmo commit, como o próprio workflow pede. As duas linhas de base foram regeneradas depois desta revisão. Fora os tempos, só `sloped-cantilever` mudou, e as duas verificações voltaram a dar resultado idêntico.
 
 ### Presets em treliça comparados com o padrão
 
@@ -97,8 +97,8 @@ Executado em `d2a0526a`, Windows, Node 22:
 | `node scripts/run-node-tests.mjs dom` | 52 aprovados, 0 falhas |
 | `npm run check:lint` | sem avisos |
 | `npm run check:i18n-literals` | sem pendências |
-| `npm run bench:auto-supports -- --check` | falha: `sloped-cantilever` difere da linha de base |
-| `npm run bench:auto-supports -- --grid --baseline scripts/bench/auto-support-baseline-grid.json --check` | falha: `sloped-cantilever`, 1 travamento a mais |
+| `npm run bench:auto-supports -- --check` | falhava (`sloped-cantilever`, 11 travamentos a mais); idêntico depois de regenerar a linha de base |
+| `npm run bench:auto-supports -- --grid --baseline scripts/bench/auto-support-baseline-grid.json --check` | falhava (`sloped-cantilever`, 1 travamento a mais); idêntico depois de regenerar a linha de base |
 
 Esta revisão não gerou os executáveis nem os instaladores. Os artefatos avaliados são os da release no GitHub.
 
