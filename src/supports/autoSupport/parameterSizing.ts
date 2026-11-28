@@ -365,8 +365,13 @@ export function sizeParameters(
     return {
         shaftDiameterMm,
         tipContactDiameterMm,
-        tipBodyDiameterMm: tip?.bodyDiameterMm ?? shaftDiameterMm,
-        tipLengthMm: tip ? 1 : round(band.tipLengthMm, 3),
+        // A lattice profile changes the contact, not the cone: the body is the
+        // shaft the forest renders (`syncContactConeDiameters`), and the length is
+        // the band's. A 1 mm cone lifts its socket rim over the contact once it
+        // leans past atan(1 mm / body radius), 68–73° for the lattice bodies, so
+        // the router refused every trunk on a steep face.
+        tipBodyDiameterMm: shaftDiameterMm,
+        tipLengthMm: round(band.tipLengthMm, 3),
         tipPenetrationMm: tip?.penetrationMm ?? round(band.tipPenetrationMm, 3),
         tipUseProfilePenetration: tip ? true : undefined,
         tipSphereDiameterMm: tip?.sphereDiameterMm,

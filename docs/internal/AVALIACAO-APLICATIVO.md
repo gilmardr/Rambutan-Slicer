@@ -31,7 +31,7 @@ A média simples dos quatro critérios é 8,25, arredondada para **8,3/10**.
 
 - A 0.7.9 foi publicada com 10 testes unitários falhando: 9 ainda esperavam os nomes antigos dos presets (Light, Medium, Heavy) e quatro presets embutidos, e 1 esperava o raio da ponta esférica sem o fator de escala. O código estava correto. Os testes foram corrigidos no commit `34ef3f7b`, e o job "Unit tests" do CI voltou a passar em `main`. A release 0.7.9 não foi regenerada.
 - O job "Auto-support metrics" falha desde a 0.7.9, porque a linha de base das métricas de suporte não foi atualizada junto com a mudança no travamento (ver Geração de suportes).
-- Os presets em treliça perdem cobertura ou robustez em três dos sete modelos de referência, e, na 0.7.9, escolher um deles troca a raft do usuário sem restaurá-la depois (corrigido após esta revisão). Os detalhes estão em Geração de suportes.
+- Na 0.7.9, os presets em treliça perdem cobertura ou robustez em três dos sete modelos de referência (corrigido após esta revisão), e escolher um deles troca a raft do usuário sem restaurá-la depois (corrigido após esta revisão). Os detalhes estão em Geração de suportes.
 - Quatro releases (0.7.6 a 0.7.9) foram publicadas em cerca de duas horas, no mesmo dia. Esse ritmo deixou pouca margem para validação entre elas.
 - A busca de alturas alternativas da 0.7.9, os presets em treliça e o alívio de material da raft não têm testes automatizados próprios de geometria. Os testes atuais conferem apenas a lista e os nomes dos presets.
 - As travas relatadas na 0.7.3 (STL de 4.123.300 triângulos) e na 0.7.4 (OBJ antes do carregamento nativo) não foram reproduzidas novamente com os arquivos originais na interface instalada.
@@ -71,6 +71,21 @@ Configurações completas de cada preset (densidade, ângulo e perfil de tamanho
 - **Laje em balanço (`overhang-slab`) com Sculpture Lattice**: 68 falhas de construção de tronco (zero no padrão) e 10 contatos descartados por cruzamento. A cobertura cai para 97,1 %.
 - **Nervura estreita (`narrow-rib`) com Fine Lattice**: a cobertura cai para 89,3 %.
 - Mesmo no preset padrão, `steep-flat-wedge` fica com 41 % de cobertura e a ilha marcada como não coberta. Isso já está na linha de base e não é novo.
+
+**Corrigido depois desta revisão.** Todas as falhas de tronco eram `COLLISION_WITH_MODEL` (nenhuma rota até a plataforma), por duas causas em `sizeParameters` (`src/supports/autoSupport/parameterSizing.ts`):
+
+1. As treliças forçavam um cone de 1 mm, contra 2,5 mm nos outros presets. Um cone tão curto ergue a borda do encaixe acima do próprio contato quando se inclina mais de 68–73°, e o roteador recusava todo tronco numa face íngreme.
+2. O roteador validava o cone com o corpo da treliça (0,6–0,8 mm), mas `syncContactConeDiameters` depois alarga esse corpo até o diâmetro da haste. Com o cone mais longo, isso deixava 3 contatos do Fine Lattice com a borda até 0,058 mm acima do contato.
+
+Agora as treliças usam o comprimento de cone do perfil e o corpo igual à haste, como os demais presets. Mantêm seu próprio contato, penetração e esfera. Resultado no mesmo corpus:
+
+| Modelo | Sculpture Lattice antes → depois | Fine Lattice antes → depois |
+| --- | --- | --- |
+| `overhang-slab` | 97,1 %, 10 órfãos → 99,9 %, 0 órfãos | 99,9 %, 2 órfãos → 99,9 %, 0 órfãos |
+| `narrow-rib` | 100 % → 100 % | 89,3 % → 100 % |
+| `steep-flat-wedge` | 36,3 %, 15 mm³ → 41,1 %, 160 mm³ | 33,5 %, 16 mm³ → 37,5 %, 86 mm³ |
+
+Em nenhum dos dois presets um cone sobe acima do próprio contato. Os presets sem treliça não mudaram, e as linhas de base do CI continuam idênticas. Os testes estão em `src/supports/__tests__/latticeTipSizing.test.ts`.
 
 ### Revisão de código
 
