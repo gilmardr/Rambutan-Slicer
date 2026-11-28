@@ -22,7 +22,8 @@ import {
     DIAGNOSTIC_AUTO_SUPPORT_KEYS,
     type AutoSupportSettings,
 } from '../autoSupport/settings';
-import { updateRaftSettings } from '../Rafts/Crenelated/RaftState';
+import { getRaftSettings, updateRaftSettings } from '../Rafts/Crenelated/RaftState';
+import type { RaftSettings } from '../Rafts/Crenelated/RaftTypes';
 import { getLatticeProfile, latticeProfiles } from '../autoSupport/latticeProfiles';
 import {
     getAutoSupportSettings,
@@ -416,6 +417,48 @@ export function isAutoSupportPresetDirty(): boolean {
     );
 }
 
+// --- Lattice raft ---
+
+type LatticeRaftPatch = Partial<RaftSettings>;
+
+/**
+ * The raft a lattice preset replaced, and what it wrote in its place.
+ *
+ * `before` holds the scene's values for the fields the lattice set, taken when
+ * the first lattice in a row was applied; `applied` holds the values the latest
+ * lattice left. On the way out, a field is restored only while it still has the
+ * lattice value, so an edit made by hand under the lattice is kept.
+ */
+let latticeRaft: { before: LatticeRaftPatch; applied: LatticeRaftPatch } | null = null;
+
+function raftFields(keys: readonly (keyof RaftSettings)[]): LatticeRaftPatch {
+    const current = getRaftSettings();
+    return Object.fromEntries(keys.map((key) => [key, current[key]])) as LatticeRaftPatch;
+}
+
+function applyLatticeRaft(patch: LatticeRaftPatch): void {
+    const keys = Object.keys(patch) as (keyof RaftSettings)[];
+    // Lattice to lattice keeps the raft from before the first one: the current
+    // raft is a lattice raft, not the user's.
+    const before = { ...raftFields(keys), ...latticeRaft?.before };
+    updateRaftSettings(patch);
+    latticeRaft = { before, applied: raftFields(keys) };
+}
+
+function restoreRaftBeforeLattice(): void {
+    if (!latticeRaft) return;
+    const { before, applied } = latticeRaft;
+    latticeRaft = null;
+    const current = getRaftSettings();
+    const restore: LatticeRaftPatch = {};
+    for (const key of Object.keys(before) as (keyof RaftSettings)[]) {
+        if (Object.is(current[key], applied[key])) {
+            (restore as Record<string, unknown>)[key] = before[key];
+        }
+    }
+    if (Object.keys(restore).length > 0) updateRaftSettings(restore);
+}
+
 // --- Setters ---
 
 /**
@@ -427,12 +470,14 @@ function applyPresetSettings(preset: AutoSupportPreset): void {
     updateAutoSupportSettings(preset.settings);
     const lattice = getLatticeProfile(preset.settings.sizingPreset);
     if (lattice) {
-        updateRaftSettings({
+        applyLatticeRaft({
             bottomMode: 'solid',
             wallEnabled: false,
             baseReliefEnabled: true,
             ...lattice.raft,
         });
+    } else {
+        restoreRaftBeforeLattice();
     }
     // Keep the persisted settings and the active id in step: without this, a
     // restart would show one preset as active over the settings of another and

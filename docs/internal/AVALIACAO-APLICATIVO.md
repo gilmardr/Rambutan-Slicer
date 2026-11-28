@@ -31,7 +31,7 @@ A média simples dos quatro critérios é 8,25, arredondada para **8,3/10**.
 
 - A 0.7.9 foi publicada com 10 testes unitários falhando: 9 ainda esperavam os nomes antigos dos presets (Light, Medium, Heavy) e quatro presets embutidos, e 1 esperava o raio da ponta esférica sem o fator de escala. O código estava correto. Os testes foram corrigidos no commit `34ef3f7b`, e o job "Unit tests" do CI voltou a passar em `main`. A release 0.7.9 não foi regenerada.
 - O job "Auto-support metrics" falha desde a 0.7.9, porque a linha de base das métricas de suporte não foi atualizada junto com a mudança no travamento (ver Geração de suportes).
-- Os presets em treliça perdem cobertura ou robustez em três dos sete modelos de referência, e escolher um deles troca a raft do usuário sem restaurá-la depois. Os detalhes estão em Geração de suportes.
+- Os presets em treliça perdem cobertura ou robustez em três dos sete modelos de referência, e, na 0.7.9, escolher um deles troca a raft do usuário sem restaurá-la depois (corrigido após esta revisão). Os detalhes estão em Geração de suportes.
 - Quatro releases (0.7.6 a 0.7.9) foram publicadas em cerca de duas horas, no mesmo dia. Esse ritmo deixou pouca margem para validação entre elas.
 - A busca de alturas alternativas da 0.7.9, os presets em treliça e o alívio de material da raft não têm testes automatizados próprios de geometria. Os testes atuais conferem apenas a lista e os nomes dos presets.
 - As travas relatadas na 0.7.3 (STL de 4.123.300 triângulos) e na 0.7.4 (OBJ antes do carregamento nativo) não foram reproduzidas novamente com os arquivos originais na interface instalada.
@@ -74,7 +74,7 @@ Configurações completas de cada preset (densidade, ângulo e perfil de tamanho
 
 ### Revisão de código
 
-- **Raft que fica para trás**: `applyPresetSettings` (`src/supports/Settings/autoSupportPresets.ts`) aplica a raft da treliça (fundo sólido, sem parede, alívio ativado) quando um preset em treliça é escolhido. Ao voltar para Filigree, Weave, Buttress ou Hollow Core, a raft não é restaurada. Basta experimentar uma treliça uma vez para que a raft configurada pelo usuário seja trocada até ser ajustada à mão.
+- **Raft que fica para trás**: `applyPresetSettings` (`src/supports/Settings/autoSupportPresets.ts`) aplica a raft da treliça (fundo sólido, sem parede, alívio ativado) quando um preset em treliça é escolhido. Ao voltar para Filigree, Weave, Buttress ou Hollow Core, a raft não é restaurada. Basta experimentar uma treliça uma vez para que a raft configurada pelo usuário seja trocada até ser ajustada à mão. Corrigido depois desta revisão: ao sair da treliça, os campos que ela alterou voltam ao valor anterior, exceto os editados à mão nesse meio-tempo (`src/supports/__tests__/latticeRaftRestore.test.ts`).
 - **Alívio da raft** (`src/supports/Rafts/Crenelated/geometry/raftBaseRelief.ts`): a lógica está consistente. A erosão garante a parede mínima até a borda e os furos, a busca por células cobre todo o raio de exclusão dos pés de suporte, e o limite de 2500 aberturas aumenta o passo em vez de truncar a grade. Falta um teste automatizado.
 - **Nova tentativa de travamento da 0.7.9**: só é feita em pares já escolhidos pela treliça esparsa, então não desfaz a redução de poluição da 0.7.2.
 
