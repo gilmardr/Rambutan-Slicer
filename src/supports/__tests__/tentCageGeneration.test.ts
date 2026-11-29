@@ -40,6 +40,9 @@ function figureGeometry(): THREE.BufferGeometry {
         new THREE.BoxGeometry(24, 16, 2).translate(0, 0, 1),
         new THREE.BoxGeometry(8, 6, 28).translate(0, 0, 16),
         new THREE.BoxGeometry(32, 6, 3).translate(0, 0, 21.5),
+        // Two fingertips hanging under the arm ends, apart from the arm: the
+        // floating points a column reaches with a finger.
+        ...[-1, 1].map((side) => new THREE.BoxGeometry(1, 1, 1).translate(side * 14, 4.5, 18.5)),
     ])!;
 }
 
@@ -58,6 +61,19 @@ function armIslands(): DetectedIsland[] {
         overhangAngleDeg: 0,
         surfaceNormal: { x: 0, y: 0, z: -1 },
         contactVoxels: footprintFromPoints(side < 0 ? patch(-16, -4.5) : patch(4.5, 16)),
+    })) as DetectedIsland[];
+}
+
+/** The fingertips: small isolated islands, below the arm, beside its edge. */
+function fingertipIslands(): DetectedIsland[] {
+    return [-1, 1].map((side) => ({
+        id: `m-tip-${side}`,
+        source: 'minima',
+        contact: new THREE.Vector3(side * 14, 4.5, 18),
+        baseZ: 18,
+        areaMm2: 1,
+        overhangAngleDeg: 0,
+        surfaceNormal: { x: 0, y: 0, z: -1 },
     })) as DetectedIsland[];
 }
 
@@ -81,7 +97,7 @@ function generate(presetId: string, grid = false): { plan: AutoSupportPlan; mesh
     try {
         const plan = runAutoPlaceRequest({
             modelId: MODEL_ID,
-            islands: armIslands().map(serializeIsland),
+            islands: [...armIslands(), ...fingertipIslands()].map(serializeIsland),
             settingsOverride: preset.settings,
             appSettings,
             baseState: getSnapshot(),
@@ -166,6 +182,48 @@ for (const presetId of ['sculpture-lattice', 'fine-lattice']) {
             }
         }
         assert.ok(leaning >= members.length / 4, 'the arm contacts over the plinth lean out');
+    });
+
+    test(`${presetId}: the regular contacts are braced posts and the floating points hang on them as fingers`, () => {
+        // The contacts of the arms' density grid are posts, every one braced to
+        // a partner, with no consolidation crowding leaves onto them; the two
+        // fingertips, small islands apart from the arm, hang on a post as short
+        // fingers instead of standing their own trunks.
+        const { plan } = generate(presetId);
+        const state = plan.support;
+        const trunkIds = Object.keys(state.trunks);
+        const leaves = Object.values(state.leaves);
+        assert.ok(leaves.length >= 2, `${leaves.length} fingers for the two fingertips`);
+        // Beyond the fingertips, only the coverage pass's stubs over gaps the
+        // posts left: no consolidation crowds the posts (that was half the forest).
+        assert.ok(leaves.length <= Math.max(4, trunkIds.length * 0.3), `${leaves.length} leaves for ${trunkIds.length} posts: the posts are crowded`);
+        const fingertipsReached = leaves.filter((leaf) => Math.abs(Math.abs(leaf.contactCone.pos.x) - 14) < 1 && Math.abs(leaf.contactCone.pos.y - 4.5) < 1);
+        assert.equal(fingertipsReached.length, 2, 'both fingertips hang on a post');
+
+        const segmentOwner = new Map<string, string>();
+        for (const trunk of Object.values(state.trunks)) for (const segment of trunk.segments) segmentOwner.set(segment.id, trunk.id);
+        const perPost = new Map<string, number>();
+        for (const leaf of leaves) {
+            const host = segmentOwner.get(state.knots[leaf.parentKnotId]?.parentShaftId ?? '');
+            assert.ok(host, 'a finger hangs on a post');
+            perPost.set(host!, (perPost.get(host!) ?? 0) + 1);
+        }
+        for (const [post, count] of perPost) assert.ok(count <= 3, `post ${post} carries ${count} fingers`);
+
+        const bracedWith = new Map<string, Map<string, number>>();
+        for (const brace of Object.values(state.braces)) {
+            const a = segmentOwner.get(state.knots[brace.startKnotId]!.parentShaftId);
+            const b = segmentOwner.get(state.knots[brace.endKnotId]!.parentShaftId);
+            if (!a || !b || a === b) continue;
+            for (const [x, y] of [[a, b], [b, a]]) {
+                const row = bracedWith.get(x) ?? new Map<string, number>();
+                row.set(y, (row.get(y) ?? 0) + 1);
+                bracedWith.set(x, row);
+            }
+        }
+        const unpaired = trunkIds.filter((id) => ![...(bracedWith.get(id)?.values() ?? [])].some((n) => n >= 2));
+        assert.ok(unpaired.length <= trunkIds.length * 0.2, `${unpaired.length} of ${trunkIds.length} posts have no braced partner`);
+        assert.ok(plan.analytics.areaCoverage >= 0.99, `coverage ${(plan.analytics.areaCoverage * 100).toFixed(1)}%`);
     });
 
     test(`${presetId}: no trunk, brace or root cuts the model, and no brace runs through another trunk`, () => {

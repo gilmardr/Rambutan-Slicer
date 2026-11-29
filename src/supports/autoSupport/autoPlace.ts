@@ -974,6 +974,36 @@ function nearestTentCurtain(tipPos: Vec3): TentLegRecord | undefined {
     return best;
 }
 
+// ---------------------------------------------------------------------------
+// Lattice columns
+// ---------------------------------------------------------------------------
+
+/** How far a column finger may reach to a post of its cell. */
+const TIP_FAN_RADIUS_MM = 8;
+/** Fingers one post carries at most: a small crown, not a bush. */
+const TIP_FAN_MAX_FINGERS = 3;
+
+/**
+ * Splits a lattice preset's contacts into posts and fingers. The contacts of a
+ * region's density grid and the stabilisation anchors are posts: each stands
+ * its own trunk, and the bracing ties them into curtains. A floating point (a
+ * contact of a small island apart from any region) is a finger: it is placed
+ * after every post and hangs on the nearest one, so a column reaches it with
+ * only the short member it needs.
+ */
+function splitLatticePostsAndFingers(candidates: CandidatePoint[]): {
+    posts: CandidatePoint[];
+    fingers: CandidatePoint[];
+} {
+    const posts: CandidatePoint[] = [];
+    const fingers: CandidatePoint[] = [];
+    for (const candidate of candidates) {
+        if (candidate.gridPoint || candidate.source === 'stabilization') posts.push(candidate);
+        else fingers.push(candidate);
+    }
+    return { posts, fingers };
+}
+
 /** Room a tent leg keeps beyond touching a shaft that already stands. */
 const TENT_LEG_CLEARANCE_MM = 0.1;
 
@@ -1048,6 +1078,11 @@ function placeOneCandidate(
      * whether other candidates are node placements.
      */
     ignoreGrid = false,
+    /**
+     * A lattice finger (a floating point): the posts it may hang on as a short
+     * leaf before it is placed any other way.
+     */
+    tipFanHostIds?: ReadonlySet<string>,
 ): { kind: PlacementOutcomeKind; draft: SupportState; rejectedReason?: RejectReason; preset?: 'detail' | 'structure' | 'anchor'; entityId?: string; stickCount?: number; fanRefusal?: FanLeafRefusal; mergeRefusal?: 'noHost' | 'rejected'; cavityFanRefusal?: string; gridFallback?: boolean } {
     const supportSettings = getSettings();
     // A lattice preset builds its own cage: tent legs cannot stand on grid nodes,
@@ -1084,6 +1119,30 @@ function placeOneCandidate(
     // independent supports, not a bush of branches off one shaft).
     let mergeHostFound = false;
     let fanRefusal: FanLeafRefusal | undefined;
+    if (tipFanHostIds && tipFanHostIds.size > 0) {
+        const pool = fanShaftPoints().filter((sp) => tipFanHostIds.has(sp.hostId));
+        if (pool.length > 0) {
+            const fan = fanLeafToHost(
+                tipPos,
+                candidate.modelId,
+                pool,
+                new Set(),
+                `auto-tipfan-${candidate.id}`,
+                TIP_FAN_RADIUS_MM,
+                TIP_FAN_RADIUS_MM,
+                Math.min(supportSettings.autoSupport?.leafFanMaxAngleDeg ?? LEAF_FAN_MAX_ANGLE_DEG, memberMaxAngleFromVerticalDeg()),
+                TIP_FAN_MAX_FINGERS,
+                draft,
+                mesh,
+                candidate.source as SupportOrigin,
+                'nearest',
+            );
+            if (fan.ok) {
+                logPlacement(`${typeWord(fan.kind)} (column finger) ${candidate.id} → ${fan.hostId} dist=${fan.distMm.toFixed(1)}mm angle=${fan.angleDeg.toFixed(0)}°`);
+                return { kind: fan.kind, preset, draft: fan.draft, entityId: fan.entityId };
+            }
+        }
+    }
     if (!gridEnabled) {
         // Grid/poisson points fan into ISLAND trunks only (hosts not placed
         // from gridPoint candidates). Only ORGANIC Poisson + coverage-fill
@@ -1091,7 +1150,7 @@ function placeOneCandidate(
         // standalone (peel distribution). A pillar standing next to an island
         // trunk attaches as a leaf instead of duplicating it; grid points
         // never attach to other grid trunks.
-        if (candidate.gridPoint && candidate.source === 'overhang' && gridHostIds
+        if (candidate.gridPoint && candidate.source === 'overhang' && gridHostIds && !tentProfile
             && !candidate.id.startsWith('grid-')) {
             const auto = supportSettings.autoSupport ?? {};
             const islandPool = fanShaftPoints()
@@ -1128,7 +1187,10 @@ function placeOneCandidate(
     // leaves ONE plate contact instead of seven. Ringing them standalone was
     // the rule until a mini report showed 18 of its 61 bare trunks were ring
     // points, all within 5mm of each other.
-    if (!gridEnabled && !candidate.gridPoint && candidate.source !== 'stabilization') {
+    // A lattice preset's regular contacts are posts: they stand their own
+    // trunks rather than fanning or merging onto a neighbour, and its floating
+    // points tried the posts above.
+    if (!gridEnabled && !candidate.gridPoint && candidate.source !== 'stabilization' && !tentProfile) {
         // Overhang-derived candidates (sub-threshold, non-anchor regions)
         // attach via the regular leaf-fanning path — a standalone straight
         // trunk next to fan leaves reads as a misplaced island support. No
@@ -1455,7 +1517,7 @@ function placeOneCandidate(
                     CAVITY_FAN_RADIUS_MM,
                     CAVITY_FAN_RADIUS_MM,
                     Math.min(auto.leafFanMaxAngleDeg ?? LEAF_FAN_MAX_ANGLE_DEG, memberMaxAngleFromVerticalDeg()),
-                    auto.maxAttachmentsPerTrunk ?? 12,
+                    tentProfile ? Math.min(TIP_FAN_MAX_FINGERS, auto.maxAttachmentsPerTrunk ?? 12) : (auto.maxAttachmentsPerTrunk ?? 12),
                     draft,
                     mesh,
                     candidate.source as SupportOrigin | undefined,
@@ -3209,6 +3271,11 @@ export function computeAutoSupportPlan(
      * budget at the end of the run. Report only: nothing downstream reads it.
      */
     const placedContacts: PlacedContact[] = [];
+    // A lattice preset places its contacts as posts, then floating points as
+    // fingers on them.
+    const latticeColumns = Boolean(getLatticeProfile(autoSettings.sizingPreset));
+    /** The entity each placed candidate became, so a finger can find its posts. */
+    const placedEntityByCandidate = new Map<string, string>();
 
     // Analytics accumulators
     const presets = { detail: 0, structure: 0, anchor: 0 };
@@ -3225,10 +3292,11 @@ export function computeAutoSupportPlan(
     timingEnd('support-filter');
     timingStart('placement');
 
-    const placeOne = (candidate: CandidatePoint): string => {
+    const placeOne = (candidate: CandidatePoint, tipFanHostIds?: ReadonlySet<string>): string => {
         try {
-            const result = placeOneCandidate(candidate, draft, settingsOverride, gridHostIds, resolvedMesh, modelCtx);
+            const result = placeOneCandidate(candidate, draft, settingsOverride, gridHostIds, resolvedMesh, modelCtx, false, tipFanHostIds);
             draft = result.draft;
+            if (result.entityId) placedEntityByCandidate.set(candidate.id, result.entityId);
             // A fan host is a type whose shaft the pool offers, which is what
             // `canBeGridHost` declares. Recorded so later candidates fan to a
             // grid-placed host only up close.
@@ -3315,13 +3383,21 @@ export function computeAutoSupportPlan(
     // candidate would cost more than the placement does.
     let placementIndex = 0;
     const placementTotal = candidates.length;
-    for (const candidate of candidates) {
+    // A lattice preset places its posts first, every regular contact, then the
+    // floating points as fingers on them.
+    const columns = latticeColumns ? splitLatticePostsAndFingers(candidates) : null;
+    const ordered = columns ? [...columns.posts, ...columns.fingers] : candidates;
+    const fingerIds = new Set(columns?.fingers.map((finger) => finger.id) ?? []);
+    const postEntityIds = new Set<string>();
+    for (const candidate of ordered) {
         if (onProgress !== undefined
             && (placementIndex % 16 === 0 || placementIndex + 1 === placementTotal)) {
             onProgress({ phase: 'Placing supports', done: placementIndex + 1, total: placementTotal });
         }
         placementIndex++;
-        placeOne(candidate);
+        placeOne(candidate, fingerIds.has(candidate.id) ? postEntityIds : undefined);
+        const placed = placedEntityByCandidate.get(candidate.id);
+        if (columns && !fingerIds.has(candidate.id) && placed) postEntityIds.add(placed);
     }
 
     timingEnd('placement');
@@ -3343,7 +3419,9 @@ export function computeAutoSupportPlan(
         memberMaxAngleFromVerticalDeg(),
     );
     let consolidated = 0;
-    for (let pass = 0; pass < (skipConsolidation ? 0 : 3); pass++) {
+    // A lattice preset keeps its posts standing: consolidation would fan them
+    // into one another as bushes instead of braced curtains.
+    for (let pass = 0; pass < (skipConsolidation || latticeColumns ? 0 : 3); pass++) {
         let convertedThisPass = 0;
         // One pool per pass, maintained as pillars convert. A conversion
         // deletes the pillar it replaces, and `collectFanShaftPoints` walks
@@ -3669,7 +3747,7 @@ export function computeAutoSupportPlan(
                 fanRadiusMm,
                 GRID_HOST_FAN_RADIUS_MM,
                 fanMaxAngleDeg,
-                autoSettings.maxAttachmentsPerTrunk,
+                latticeColumns ? Math.min(TIP_FAN_MAX_FINGERS, autoSettings.maxAttachmentsPerTrunk) : autoSettings.maxAttachmentsPerTrunk,
                 draft,
                 resolvedMesh ?? undefined,
                 island.source === 'overhang' ? 'overhang' : 'island',
@@ -3819,7 +3897,7 @@ export function computeAutoSupportPlan(
                     host = candidate;
                 }
                 if (!host) continue;
-                if (isHostAtAttachmentCapacity(host.hostTypeId, host.hostId, autoSettings.maxAttachmentsPerTrunk, draft)) continue;
+                if (isHostAtAttachmentCapacity(host.hostTypeId, host.hostId, latticeColumns ? Math.min(TIP_FAN_MAX_FINGERS, autoSettings.maxAttachmentsPerTrunk) : autoSettings.maxAttachmentsPerTrunk, draft)) continue;
 
                 try {
                     const resolved = resolveSurfaceNormal({ x: gx, y: gy, z: cellZ }, mesh);
