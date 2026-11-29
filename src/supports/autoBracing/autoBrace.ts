@@ -48,14 +48,68 @@ function maxHorizontalRunFromBraceLen(maxBraceLenMm: number): number {
 }
 
 const BRACE_RISE_SCAN_STEP_MM = 0.25;
-/** The lattice tier interval never drops below the setting's own floor. */
-const AUTO_BRACING_MIN_TIER_INTERVAL_MM = 1;
 
-function medianOf(values: readonly number[]): number {
-    if (values.length === 0) return Infinity;
-    const sorted = [...values].sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+/** Links in one truss chain at most: a 200 mm post at 1 mm links is the worst. */
+const TRUSS_CHAIN_MAX_LINKS = 400;
+/** How far a chain climbs to look again when no link lands where it stands. */
+const TRUSS_CHAIN_RETRY_STEP_MM = 0.5;
+/** Consecutive failed heights before a chain gives up. */
+const TRUSS_CHAIN_MAX_MISSES = 8;
+
+/**
+ * Braces each pair as one continuous truss, a Warren chain: each link starts on
+ * the post the one before it landed on, at the height it landed, and runs to
+ * the other post at the target angle to the shafts. Between vertical posts the
+ * links rise one spacing each and zigzag; on a 45° lean, 45° from the shafts is
+ * level one way and upright the other, so the links alternate a level and an
+ * upright member. A height no link fits from is climbed past in small steps,
+ * first trying the link the other way round, so the chain survives an
+ * obstruction instead of stopping under it.
+ */
+function runContinuousTrussChains(
+    edges: ReadonlyArray<{ a: SupportSample; b: SupportSample }>,
+    startZ: number,
+    maxZ: number,
+    place: (
+        low: SupportSample,
+        high: SupportSample,
+        section: 'initial' | 'repeating',
+        atZ: number,
+        minRiseMm?: number,
+    ) => number | null,
+): void {
+    edges.forEach((edge, edgeIndex) => {
+        // Neighbouring chains start from opposite ends, so they mirror.
+        let low = edgeIndex % 2 === 0 ? edge.a : edge.b;
+        let high = edgeIndex % 2 === 0 ? edge.b : edge.a;
+        let z = startZ;
+        let section: 'initial' | 'repeating' = 'initial';
+        let misses = 0;
+        let levelLinks = 0;
+        for (let link = 0; link < TRUSS_CHAIN_MAX_LINKS && z < maxZ && misses < TRUSS_CHAIN_MAX_MISSES; link++) {
+            let landedZ = place(low, high, section, z);
+            if (landedZ === null && section === 'initial') {
+                // Before the chain has a link, the other way round from the same
+                // height. Once it runs, the way round is the chain's own: the
+                // reverse would only repeat the link just placed.
+                landedZ = place(high, low, section, z);
+                if (landedZ !== null) [low, high] = [high, low];
+            }
+            if (landedZ === null) {
+                z += TRUSS_CHAIN_RETRY_STEP_MM;
+                misses++;
+                continue;
+            }
+            misses = 0;
+            section = 'repeating';
+            // Two level links in a row would shuttle between the posts without
+            // climbing: step up instead.
+            levelLinks = landedZ <= z + EPS ? levelLinks + 1 : 0;
+            z = levelLinks >= 2 ? landedZ + TRUSS_CHAIN_RETRY_STEP_MM : landedZ;
+            if (levelLinks >= 2) levelLinks = 0;
+            [low, high] = [high, low];
+        }
+    });
 }
 /** A shaft leaning less than this off vertical is braced as a vertical one. */
 const SHAFT_LEAN_MIN_DEG = 2;
@@ -1431,29 +1485,7 @@ export function buildAutoBracedSnapshot(
         /** Low-end heights of the braces placed so far, per `low>high` pair. */
         const braceLowZsByOrientedPair = new Map<string, number[]>();
 
-        // A lattice preset braces the whole height as one lattice: a 45° brace
-        // rises one trunk spacing, so a tier every spacing starts each X where
-        // the one below ends and the X's stack into diamonds. The spacing is each
-        // trunk's nearest braced neighbour, the lattice step (a diagonal or a
-        // second neighbour is not), taken as the median over the trunks and
-        // never looser than the configured interval.
-        const nearestByTrunk = new Map<string, number>();
-        for (const pair of pairs) {
-            // Between the posts as they stand: a pair's own distance is taken on
-            // grid-snapped points and can be a whole cell off.
-            const a = getSupportBottomAnchor(pair.a);
-            const b = getSupportBottomAnchor(pair.b);
-            const distance = Math.hypot(b.x - a.x, b.y - a.y);
-            for (const id of [pair.a.supportId, pair.b.supportId]) {
-                nearestByTrunk.set(id, Math.min(nearestByTrunk.get(id) ?? Infinity, distance));
-            }
-        }
-        const tierIntervalMm = lattice
-            ? Math.min(settings.patternIntervalMm, Math.max(
-                AUTO_BRACING_MIN_TIER_INTERVAL_MM,
-                medianOf([...nearestByTrunk.values()]) * slope,
-            ))
-            : settings.patternIntervalMm;
+        const tierIntervalMm = settings.patternIntervalMm;
         const ladder: number[] = [settings.initialDistanceMm];
         let curr = settings.initialDistanceMm + tierIntervalMm;
         while (curr <= maxZ) { ladder.push(curr); curr += tierIntervalMm; }
@@ -1465,14 +1497,14 @@ export function buildAutoBracedSnapshot(
                 atZ: number,
                 minRiseMm = 0,
                 shaftRelativeOnly = false,
-            ) => {
+            ): number | null => {
                 const distanceOverride = pairDistanceOverrides.get(pairKey(lowS.supportId, highS.supportId));
                 const ignoreMaxDistance = Boolean(distanceOverride?.ignoreMaxDistance);
                 const lowAnchor = resolveAnchorAtZ(lowS, atZ);
-                if (!lowAnchor) return;
+                if (!lowAnchor) return null;
 
                 const sameTierAnchor = resolveAnchorAtZ(highS, atZ);
-                if (!sameTierAnchor) return;
+                if (!sameTierAnchor) return null;
 
                 // Solve for the target slope, but never
                 // rise less than the caller's floor: a chain passing a floor
@@ -1587,7 +1619,7 @@ export function buildAutoBracedSnapshot(
                     landed = fit(rise, axis);
                     if (landed) break;
                 }
-                if (!landed) return;
+                if (!landed) return null;
                 const { highAnchor, dx, dy } = landed;
 
                 const sId = createKnotId(), eId = createKnotId(), bId = createBraceId();
@@ -1610,7 +1642,16 @@ export function buildAutoBracedSnapshot(
                         bracedAxesByTrunkId.set(tid, list);
                     }
                 }
+                return highAnchor.pos.z;
             };
+        // A lattice preset braces each pair as one continuous truss: every link
+        // starts where the one before it landed, on the other post, at 45° to
+        // the shafts. Between vertical posts that is a zigzag; on a 45° lean it
+        // alternates a level and an upright member. The fixed ladder below is
+        // for the other presets.
+        if (lattice) {
+            runContinuousTrussChains(pairs, settings.initialDistanceMm, maxZ, place);
+        }
         // Zigzag runs as continuous per-edge chains (each link starts where
         // the previous ended, stepping by its own rise) rather than the
         // fixed-interval ladder — patternInterval does not apply to it.
@@ -1618,9 +1659,9 @@ export function buildAutoBracedSnapshot(
         // independent of initialDistanceMm / patternIntervalMm, which describe
         // where tiers start, not how tight a single chain may be.
         const zigZagMinRiseMm = AUTO_BRACING_HARD_RULES.minZigZagRiseMm;
-        if (settings.initialPattern === 'zigZag') {
+        if (!lattice && settings.initialPattern === 'zigZag') {
             runZigZagChain(pairs, settings.initialDistanceMm, maxZ, 'initial', place, zigZagMinRiseMm);
-        } else if (settings.repeatingPattern === 'zigZag') {
+        } else if (!lattice && settings.repeatingPattern === 'zigZag') {
             runZigZagChain(
                 pairs,
                 settings.initialDistanceMm + settings.patternIntervalMm,
@@ -1630,7 +1671,8 @@ export function buildAutoBracedSnapshot(
                 zigZagMinRiseMm,
             );
         }
-        ladder.forEach((anchorZ, tierIndex) => {
+        // The truss chains are the lattice preset's whole pattern: no ladder.
+        (lattice ? [] : ladder).forEach((anchorZ, tierIndex) => {
             const isInitial = tierIndex === 0;
             const pattern = isInitial ? settings.initialPattern : settings.repeatingPattern;
             // Zigzag tiers are covered by the chains above.
