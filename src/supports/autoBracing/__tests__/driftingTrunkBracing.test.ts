@@ -58,22 +58,52 @@ function bracesOnLean(snapshot: SupportState) {
     });
 }
 
+/** Braces whose two ends both sit on the leaning segments. */
+function bracesWhollyOnLean(snapshot: SupportState) {
+    return Object.values(snapshot.braces).filter((brace) =>
+        snapshot.knots[brace.startKnotId]!.parentShaftId.startsWith('d')
+        && snapshot.knots[brace.endKnotId]!.parentShaftId.startsWith('d'));
+}
+
 test('trunks leaning the same way at 45° are braced on the lean, not only below the bend', () => {
     const result = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 10, 18, 8), createDefaultAutoBracingSettings());
     const onLean = bracesOnLean(result.snapshot);
     assert.ok(onLean.length > 0, `no brace joins the leaning part (${result.generatedBraceCount} braces in all)`);
 });
 
-test('a brace on the lean keeps the target slope', () => {
-    const result = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 10, 18, 8), createDefaultAutoBracingSettings());
-    for (const brace of bracesOnLean(result.snapshot)) {
+/** Angle in degrees between a brace and a direction. */
+function angleToDeg(start: { x: number; y: number; z: number }, end: { x: number; y: number; z: number }, axis: { x: number; y: number; z: number }): number {
+    const b = { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
+    const cos = (b.x * axis.x + b.y * axis.y + b.z * axis.z) / (Math.hypot(b.x, b.y, b.z) * Math.hypot(axis.x, axis.y, axis.z));
+    return Math.acos(Math.min(1, Math.max(-1, cos))) * 180 / Math.PI;
+}
+
+test('on a lean, the brace takes the target angle against the shaft, not the horizontal', () => {
+    // Lean of 14 mm over 14 mm from a bend at 4 mm: the shaft rises at 45°,
+    // along (1, 0, 1), and the 10 mm tier lands in the middle of it.
+    const result = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 4, 18, 14), createDefaultAutoBracingSettings());
+    const onLean = bracesWhollyOnLean(result.snapshot);
+    assert.ok(onLean.length > 0);
+    for (const brace of onLean) {
         const start = result.snapshot.knots[brace.startKnotId]!.pos;
         const end = result.snapshot.knots[brace.endKnotId]!.pos;
-        const run = Math.hypot(end.x - start.x, end.y - start.y);
-        const rise = Math.abs(end.z - start.z);
-        // Default slope is 45°: rise equals run, to the solver's tolerance.
-        assert.ok(Math.abs(rise - run) < 0.05, `brace leans ${(Math.atan2(rise, run) * 180 / Math.PI).toFixed(1)}° instead of 45°`);
-        assert.ok(run > 0.5, 'a brace with no run is not a brace');
+        // A 45° brace on a vertical trunk is 45° from the trunk; on the lean the
+        // same brace is 45° from the leaning shaft.
+        const angle = angleToDeg(start, end, { x: 1, y: 0, z: 1 });
+        assert.ok(Math.abs(angle - 45) < 0.5, `brace is ${angle.toFixed(1)}° from the shaft instead of 45°`);
+        assert.ok(end.z > start.z, 'a brace climbs from its low end');
+    }
+});
+
+test('every neighbour of a leaning shaft is reached, as on vertical trunks', () => {
+    const vertical = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 4, 18, 0), createDefaultAutoBracingSettings());
+    const leaning = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 4, 18, 14), createDefaultAutoBracingSettings());
+    const pairs = (snapshot: SupportState) => new Set(Object.values(snapshot.braces).map((brace) => [
+        snapshot.knots[brace.startKnotId]!.parentShaftId.slice(1),
+        snapshot.knots[brace.endKnotId]!.parentShaftId.slice(1),
+    ].sort().join('-')));
+    for (const pair of pairs(vertical.snapshot)) {
+        assert.ok(pairs(leaning.snapshot).has(pair), `pair ${pair} is braced when vertical but not when leaning`);
     }
 });
 
