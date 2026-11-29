@@ -8,6 +8,26 @@ depois **Linux** e por último **macOS**. O que vale para todas as plataformas
 vem em "Todas as plataformas", depois das três. Uma plataforma sem mudanças
 nesta versão aparece com "Nada específico nesta versão".
 
+## [0.7.11] - 2026-11-29
+
+### Windows
+
+Nada específico nesta versão.
+
+### Linux
+
+Nada específico nesta versão.
+
+### macOS
+
+Nada específico nesta versão.
+
+### Todas as plataformas
+
+- O contraventamento automático passa a travar a parte inclinada dos troncos, inclusive a inclinação perto da ponta, que antes ficava sem nenhuma ligação. Na parte inclinada, o ângulo do contraventamento é medido em relação à haste: num tronco a 45°, um contraventamento fica a 0° e outro a 90°, formando a treliça.
+- Nenhum contraventamento gerado atravessa mais a haste de outro suporte. A verificação é feita em 3D contra todas as hastes do modelo, e não só contra as do mesmo grupo.
+- Num tronco inclinado próximo de 45°, alguns contraventamentos ficam quase horizontais e funcionam como ponte entre dois troncos. Confira a revisão de impressão antes de imprimir.
+
 ## [0.7.10] - 2026-11-28
 
 ### Windows
