@@ -47,6 +47,15 @@ function maxHorizontalRunFromBraceLen(maxBraceLenMm: number): number {
 }
 
 const BRACE_RISE_SCAN_STEP_MM = 0.25;
+/** The lattice tier interval never drops below the setting's own floor. */
+const AUTO_BRACING_MIN_TIER_INTERVAL_MM = 1;
+
+function medianOf(values: readonly number[]): number {
+    if (values.length === 0) return Infinity;
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
 /** A shaft leaning less than this off vertical is braced as a vertical one. */
 const SHAFT_LEAN_MIN_DEG = 2;
 /** Past the two radii, how far from each joint a crossing stops counting. */
@@ -1458,9 +1467,32 @@ export function buildAutoBracedSnapshot(
         /** Low-end heights of the braces placed so far, per `low>high` pair. */
         const braceLowZsByOrientedPair = new Map<string, number[]>();
 
+        // A lattice preset braces the whole height as one lattice: a 45° brace
+        // rises one trunk spacing, so a tier every spacing starts each X where
+        // the one below ends and the X's stack into diamonds. The spacing is each
+        // trunk's nearest braced neighbour, the lattice step (a diagonal or a
+        // second neighbour is not), taken as the median over the trunks and
+        // never looser than the configured interval.
+        const nearestByTrunk = new Map<string, number>();
+        for (const pair of pairs) {
+            // Between the posts as they stand: a pair's own distance is taken on
+            // grid-snapped points and can be a whole cell off.
+            const a = getSupportBottomAnchor(pair.a);
+            const b = getSupportBottomAnchor(pair.b);
+            const distance = Math.hypot(b.x - a.x, b.y - a.y);
+            for (const id of [pair.a.supportId, pair.b.supportId]) {
+                nearestByTrunk.set(id, Math.min(nearestByTrunk.get(id) ?? Infinity, distance));
+            }
+        }
+        const tierIntervalMm = lattice
+            ? Math.min(settings.patternIntervalMm, Math.max(
+                AUTO_BRACING_MIN_TIER_INTERVAL_MM,
+                medianOf([...nearestByTrunk.values()]) * slope,
+            ))
+            : settings.patternIntervalMm;
         const ladder: number[] = [settings.initialDistanceMm];
-        let curr = settings.initialDistanceMm + settings.patternIntervalMm;
-        while (curr <= maxZ) { ladder.push(curr); curr += settings.patternIntervalMm; }
+        let curr = settings.initialDistanceMm + tierIntervalMm;
+        while (curr <= maxZ) { ladder.push(curr); curr += tierIntervalMm; }
 
             const place = (
                 lowS: SupportSample,
