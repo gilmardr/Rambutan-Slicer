@@ -287,7 +287,11 @@ function solveShaftRelativeBraceRise(
                 if (Math.sign(midValue) === aboveSign) above = mid;
                 else below = mid;
             }
-            return result((below + above) / 2);
+            // At a bend the host axis jumps. A change of sign there can skip
+            // the target angle entirely, so keep scanning for a real crossing.
+            const rise = (below + above) / 2;
+            const error = excess(rise);
+            if (error !== null && Math.abs(error) < 1e-4) return result(rise);
         }
         below = at;
         belowValue = value;
@@ -929,14 +933,17 @@ export function buildAutoBracedSnapshot(
     // equals run against the trunk axis (the plate's normal on a vertical trunk).
     const slope = 1;
     // A lattice preset braces its cage as one lattice, not along grid rows and
-    // columns: its tent legs do not stand on grid nodes.
+    // columns: its posts use their collision-checked plate positions.
     const activeGridSettings = lattice ? { ...getSettings().grid, enabled: false } : getSettings().grid;
     const maxRun = maxHorizontalRunFromBraceLen(settings.maxBraceLengthMm);
     // Every declared braceable shaft type -- trunk AND branch. This filtered on
     // the literal 'trunk', so branch samples were built and then discarded here.
     const trunkSamples = buildSupportSamples(snapshot).filter(s => inScope(s.modelId) && isAutoBraceableShaftType(s.supportKind));
 
-    if (trunkSamples.length < AUTO_BRACING_HARD_RULES.minGroupSize) {
+    // A lone routed lattice post may need a second rail along its free arm.
+    const isolatedArm = lattice && trunkSamples.length === 1 && trunkSamples[0].segments.some(({ start, end }) =>
+        Math.hypot(end.x - start.x, end.y - start.y) >= AUTO_BRACING_HARD_RULES.latticeRailMinRunMm);
+    if (trunkSamples.length < AUTO_BRACING_HARD_RULES.minGroupSize && !isolatedArm) {
         return {
             snapshot,
             generatedBraceCount: 0,
@@ -1066,10 +1073,10 @@ export function buildAutoBracedSnapshot(
             existing: stabiliserState,
             settings,
             existingEdges: existingTrunkEdges,
+            latticeModelIds: targets ?? undefined,
             gridSettings: activeGridSettings,
         }) as KickstandBuildResult[]);
     
-    let generatedStabiliserCount = 0;
     const generatedStabiliserIds = new Set<string>();
     if (generatedStabilisers.length > 0) {
         const nextStabilisers = { ...stabiliserState.kickstands };
@@ -1078,6 +1085,8 @@ export function buildAutoBracedSnapshot(
 
         for (const build of generatedStabilisers) {
             build.kickstand.hostSegmentId = build.kickstand.hostSegmentId || build.hostKnot.parentShaftId;
+            // The draft has not reached the store from which legacy IDs resolve.
+            if (lattice) build.kickstand.typeId = 'kickstand';
             build.kickstand.generatedBy = 'autoBracing';
             generatedStabiliserIds.add(build.kickstand.id);
             nextStabilisers[build.kickstand.id] = build.kickstand;
@@ -1092,7 +1101,6 @@ export function buildAutoBracedSnapshot(
             knots: nextKnots
         };
 
-        generatedStabiliserCount = generatedStabilisers.length;
     }
 
     const stabiliserSamples = buildStabiliserSamples(stabiliserState);
@@ -1168,8 +1176,9 @@ export function buildAutoBracedSnapshot(
     // written as 'brace': it is the type whose knot host is a selectable span.
     const bracesKey = getSupportTypeDescriptor(spanKnotHostType()).location.key;
 
-    const braceKnotIds = new Set<string>();
-    for (const b of Object.values(snapshot.braces)) { braceKnotIds.add(b.startKnotId); braceKnotIds.add(b.endKnotId); }
+    const replacedStabilisers = Object.values(snapshot.kickstands).filter((ks) => !stabiliserState.kickstands[ks.id]);
+    const removableKnotIds = new Set(replacedStabilisers.map((ks) => ks.hostKnotId));
+    for (const b of Object.values(snapshot.braces)) { removableKnotIds.add(b.startKnotId); removableKnotIds.add(b.endKnotId); }
 
     /** Knots the entities in `collection` hang from, by declared knot edges. */
     const addHostKnots = (
@@ -1203,12 +1212,13 @@ export function buildAutoBracedSnapshot(
     for (const descriptor of SUPPORT_TYPES) {
         const collection = descriptor.location.key === bracesKey
             ? keptBraces as unknown as Record<string, unknown>
+            : descriptor.location.key === 'kickstands' ? stabiliserState.kickstands
             : snapshot[descriptor.location.key] as unknown as Record<string, unknown>;
         addHostKnots(descriptor, collection, preservedKnotIds);
     }
 
     const nextKnots: Record<string, Knot> = {};
-    for (const [id, k] of Object.entries(snapshot.knots)) { if (!braceKnotIds.has(id) || preservedKnotIds.has(id)) nextKnots[id] = k; }
+    for (const [id, k] of Object.entries(snapshot.knots)) { if (!removableKnotIds.has(id) || preservedKnotIds.has(id)) nextKnots[id] = k; }
 
     const selectedBraceId = snapshot.selectedId
         ? parsePrefixedSegmentId(snapshot.selectedId)?.entityId ?? snapshot.selectedId
@@ -1604,6 +1614,12 @@ export function buildAutoBracedSnapshot(
                         runX -= climb * axis.x;
                         runY -= climb * axis.y;
                     }
+                    if (lattice) {
+                        const length = Math.hypot(anchor.pos.x - lowAnchor.pos.x, anchor.pos.y - lowAnchor.pos.y, rise);
+                        const across = Math.sqrt(Math.max(0, length * length - climb * climb));
+                        const combinedRadius = (lowAnchor.hostDiameterMm + anchor.hostDiameterMm) / 2;
+                        if (across < Math.max(combinedRadius, settings.braceDiameterMm) - EPS) return null;
+                    }
                     if (!ignoreMaxDistance && climb > maxRun * slope + EPS) return null;
                     if (activeGridSettings.enabled && !gridDiagonalPairKeys.has(pairKey(lowS.supportId, highS.supportId))) {
                         if (!ignoreMaxDistance && !isCardinalDelta(runX, runY, activeGridSettings.spacingMm)) return null;
@@ -1805,7 +1821,7 @@ export function buildAutoBracedSnapshot(
 
     const generatedBraceCount = Object.keys(generatedBraces).length;
     const removedBraceCount = Object.keys(snapshot.braces).length;
-    const changed = generatedBraceCount > 0 || removedBraceCount > 0;
+    const changed = generatedBraceCount > 0 || removedBraceCount > 0 || replacedStabilisers.length > 0 || generatedStabiliserIds.size > 0;
 
     // Fold the kickstand result back in: nextSnapshot was spread from the input
     // and still holds the pre-regeneration kickstands.
@@ -1818,6 +1834,7 @@ export function buildAutoBracedSnapshot(
         knots: { ...nextSnapshot.knots },
         selectedId: selectedStabiliserCleared ? null : nextSnapshot.selectedId,
     };
+    for (const ks of replacedStabilisers) delete snapshotWithStabilisers.roots[ks.rootId];
     for (const kickstand of Object.values(stabiliserState.kickstands)) {
         const root = stabiliserState.roots[kickstand.rootId];
         if (root) snapshotWithStabilisers.roots[root.id] = root;

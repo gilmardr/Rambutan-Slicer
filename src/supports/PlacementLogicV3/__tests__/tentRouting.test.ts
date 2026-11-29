@@ -4,17 +4,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { initializeBVH, accelerateGeometry } from '../../../utils/bvh';
-import { calculateSmartPlacementV3, type TentRouting } from '../SmartPlacementV3';
+import { calculateSmartPlacementV3, type SmartPlacementV3Context } from '../SmartPlacementV3';
 import { setSettings } from '../../Settings/state';
 import { createDefaultSettings } from '../../Settings/types';
 import type { Vec3 } from '../../types';
-
-/**
- * Tent routing: for the lattice presets a trunk with no clear vertical drop is
- * one straight leg leaning up to the limit, from the socket to its root, rather
- * than a 45° diagonal and a drop; and a curtain lean, when given, is followed
- * even where the vertical would clear.
- */
 
 const TIP_PROFILE = {
     type: 'disk' as const,
@@ -41,7 +34,7 @@ function plinthMesh(): THREE.Mesh {
     return mesh;
 }
 
-function place(tipX: number, tent?: TentRouting) {
+function place(tipX: number, shaftClear?: SmartPlacementV3Context['shaftClear']) {
     const settings = createDefaultSettings();
     settings.grid.enabled = false;
     setSettings(settings);
@@ -52,62 +45,41 @@ function place(tipX: number, tent?: TentRouting) {
         modelId: 'tent',
         mesh: plinthMesh(),
         rootsTopZ: 2,
-    }, tent ? { tent } : undefined);
+    }, { shaftClear });
 }
 
 function leanDeg(a: Vec3, b: Vec3): number {
     return Math.atan2(Math.hypot(b.x - a.x, b.y - a.y), Math.abs(b.z - a.z)) * 180 / Math.PI;
 }
 
-/** Whether `p` lies on the line from `a` to `b`, within a hundredth of a millimetre. */
-function onLine(p: Vec3, a: Vec3, b: Vec3): boolean {
-    const ab = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
-    const ap = { x: p.x - a.x, y: p.y - a.y, z: p.z - a.z };
-    const cross = {
-        x: ab.y * ap.z - ab.z * ap.y,
-        y: ab.z * ap.x - ab.x * ap.z,
-        z: ab.x * ap.y - ab.y * ap.x,
-    };
-    return Math.hypot(cross.x, cross.y, cross.z) / Math.hypot(ab.x, ab.y, ab.z) < 0.01;
-}
-
-test('over the plinth, a tent trunk is one straight leg leaning no more than the limit', () => {
-    const result = place(8, { maxLeanDeg: 30 });
+test('a lattice post stands upright and bends only above the plinth', () => {
+    const result = place(8, () => true);
     assert.equal(result.error, undefined);
-    const socket = result.socketPos!;
+    assert.equal(result.joints?.length, 1);
+    const bend = result.joints![0];
     const base = { ...result.basePos!, z: 2 };
-    const lean = leanDeg(socket, base);
-    assert.ok(lean > 0.5 && lean <= 30 + 1e-6, `leg leans ${lean.toFixed(1)}°`);
-    for (const joint of result.joints ?? []) {
-        assert.ok(onLine(joint, socket, base), 'every joint sits on the straight leg');
-    }
-    // The root stands on the plate beside the plinth, not on it.
-    assert.ok(Math.abs(base.x) > 12 || Math.abs(base.y) > 8, `root at (${base.x.toFixed(1)}, ${base.y.toFixed(1)}) is over the plinth`);
+    assert.ok(bend.z > base.z && bend.z < result.socketPos!.z);
+    assert.equal(leanDeg(base, bend), 0);
+    assert.ok(Math.abs(leanDeg(bend, result.socketPos!) - 45) < 0.05);
+    assert.ok(Math.abs(base.x) > 12 || Math.abs(base.y) > 8);
 });
 
-test('without tent routing the same contact keeps the diagonal and the drop', () => {
-    const result = place(8);
+test('an unobstructed lattice post needs no lateral member', () => {
+    const result = place(14.5, () => true);
     assert.equal(result.error, undefined);
-    assert.equal(result.joints!.length, 1);
-    const joint = result.joints![0];
-    assert.ok(leanDeg(result.socketPos!, joint) > 30, 'the first leg is the steep diagonal');
-    assert.ok(leanDeg(joint, { ...result.basePos!, z: 2 }) < 1, 'and the rest drops straight');
+    assert.deepEqual(result.joints, []);
+    assert.equal(leanDeg(result.socketPos!, { ...result.basePos!, z: 2 }), 0);
 });
 
-test('a contact with a clear vertical drop stands straight unless a curtain asks it to lean', () => {
-    // x = 14.5 is past the plinth: the column below is clear.
-    const straight = place(14.5, { maxLeanDeg: 30 });
-    assert.equal(straight.error, undefined);
-    assert.ok(leanDeg(straight.socketPos!, { ...straight.basePos!, z: 2 }) < 0.5, 'stands straight');
-
-    const curtain = place(14.5, { maxLeanDeg: 30, curtain: { direction: { x: 1, y: 0 }, leanDeg: 20 } });
-    assert.equal(curtain.error, undefined);
-    const lean = leanDeg(curtain.socketPos!, { ...curtain.basePos!, z: 2 });
-    assert.ok(Math.abs(lean - 20) < 0.5, `follows the curtain at ${lean.toFixed(1)}°`);
-    assert.ok(curtain.basePos!.x > curtain.socketPos!.x, 'in the curtain direction');
+test('a blocked column is retried beside the existing shaft', () => {
+    const clear = (a: Vec3, b: Vec3) => Math.min(a.z, b.z) > 2 || b.y > 4;
+    const result = place(8, clear);
+    assert.equal(result.error, undefined);
+    assert.equal(result.joints?.length, 1);
+    assert.ok(result.basePos!.y > 4);
+    assert.equal(leanDeg(result.joints![0], { ...result.basePos!, z: 2 }), 0);
 });
 
-test('a curtain lean past the limit is not followed', () => {
-    const result = place(14.5, { maxLeanDeg: 30, curtain: { direction: { x: 1, y: 0 }, leanDeg: 40 } });
-    assert.ok(leanDeg(result.socketPos!, { ...result.basePos!, z: 2 }) < 0.5, 'stands straight instead');
+test('a fully occupied lattice route returns a collision', () => {
+    assert.equal(place(8, () => false).error, 'COLLISION_WITH_MODEL');
 });

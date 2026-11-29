@@ -61,7 +61,10 @@ Selecting either lattice profile applies its raft thickness and staggered
 pattern used by the earlier Sculpture Lattice export reference.
 The support engine uses the profile dimensions as inputs to the Rambutan's
 own placement and collision checks. The number and location of supports
-depend on the model.
+depend on the model. Lattice posts rise vertically from the plate and bend
+near the top where a contact needs lateral reach. Braces follow that bend.
+Nearby contacts can share short branches at the top of a post. A tall isolated
+arm can gain a second rail where space permits.
 
 The selector at the top of the dialog shows the preset your settings are; its
 menu lists the presets — built-ins first, then your own, each with the sizing tier

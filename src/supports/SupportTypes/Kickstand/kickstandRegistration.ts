@@ -19,6 +19,7 @@ registerLateralStabiliser('kickstand', (request: LateralStabiliserRequest) => ge
     request.settings as AutoBracingSettings,
     request.existingEdges as Array<{ a: string; b: string; angleRad: number }>,
     request.gridSettings,
+    request.latticeModelIds,
 ));
 
 // A kickstand stands on its own plate root and ends on the host knot it braces,

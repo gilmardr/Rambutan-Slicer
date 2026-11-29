@@ -34,6 +34,7 @@ export function generateRequiredKickstands(
     settings: AutoBracingSettings,
     existingBraceEdges: Array<{ a: string; b: string; angleRad: number }>,
     gridSettings: { enabled: boolean; spacingMm: number },
+    latticeModelIds?: ReadonlySet<string>,
 ): KickstandBuildResult[] {
     const meshEntries = getAllMeshEntriesForAutoBrace();
     const generatedKickstands: KickstandBuildResult[] = [];
@@ -42,8 +43,11 @@ export function generateRequiredKickstands(
     // We want the new kickstand to generate well within the max run so it definitely connects.
     const GENERATION_DISTANCE_MM = Math.min(5.0, maxHorizontalRun * 0.8);
 
+    const replacedRoots = new Set(Object.values(snapshot.kickstands)
+        .filter((ks) => !kickstandState.kickstands[ks.id])
+        .map((ks) => ks.rootId));
     const occupiedRootPositions: Vec3[] = [
-        ...Object.values(snapshot.roots).map((root) => ({
+        ...Object.values(snapshot.roots).filter((root) => !replacedRoots.has(root.id)).map((root) => ({
             x: root.transform.pos.x,
             y: root.transform.pos.y,
             z: root.transform.pos.z,
@@ -301,6 +305,7 @@ export function generateRequiredKickstands(
         const isCleanupPass = passIndex === 1;
 
     for (const trunk of Object.values(snapshot.trunks)) {
+        if (latticeModelIds && !latticeModelIds.has(trunk.modelId)) continue;
         const root = snapshot.roots[trunk.rootId];
         if (!root) continue;
 
@@ -355,8 +360,15 @@ export function generateRequiredKickstands(
 
         if (hasTwoAxis || remainingGroupNeed <= 0) continue;
 
-        // Needs extra bracing!
-        const maxBracesToGenerate = Math.min(2, Math.max(1, remainingGroupNeed));
+        // A single free arm needs a partner for its zigzag. Once the arm
+        // tapers into that rail, a second rooted frame adds no new contact.
+        const singleRail = latticeModelIds && trunkAdjacency.get(trunk.id)?.size === 0
+            && trunk.segments.some((segment) => {
+                const top = segment.topJoint?.pos;
+                return top && Math.hypot(top.x - root.transform.pos.x, top.y - root.transform.pos.y) >= AUTO_BRACING_HARD_RULES.latticeRailMinRunMm;
+            });
+        if (singleRail && (localAxes.length > 0 || groupAxesState.length > 0)) continue;
+        const maxBracesToGenerate = singleRail ? 1 : Math.min(2, Math.max(1, remainingGroupNeed));
         
         if (candidateAnchors.length === 0) continue;
         
@@ -396,8 +408,11 @@ export function generateRequiredKickstands(
                 // Simple iterative solver to find a non-colliding drop from this anchor
                 const maxAttempts = isCleanupPass ? 12 : 8;
                 for (let attempt = 0; attempt < maxAttempts; attempt++) {
-                    let angle = angleOffset + (attempt % 2 === 0 ? 0 : Math.PI);
-                    if (isCleanupPass) {
+                    // Across the arm first, then around it if the model blocks that side.
+                    let angle = singleRail
+                        ? Math.atan2(trunkDy, trunkDx) + Math.PI / 2 + attempt * Math.PI / 4
+                        : angleOffset + (attempt % 2 === 0 ? 0 : Math.PI);
+                    if (isCleanupPass && !singleRail) {
                         const cleanupPhase = attempt % 6;
                         if (cleanupPhase === 2) {
                             angle = existingAxis + Math.PI / 2;
@@ -409,7 +424,7 @@ export function generateRequiredKickstands(
                             angle = existingAxis + Math.PI;
                         }
                     }
-                    const currentDist = isGridEnabled
+                    const currentDist = isGridEnabled || singleRail
                         ? dropDist
                         : dropDist + Math.floor(attempt / 2) * 2; // Expand only in non-grid mode
 
@@ -502,12 +517,12 @@ export function generateRequiredKickstands(
 
                     const topAnchorPos = { x: topAnchorX, y: topAnchorY, z: anchor.pos.z };
 
-                    if (!linePassesMeshClearance(topAnchorPos, anchor.pos, trunk.modelId, anchor.diameterMm)) {
+                    if (!singleRail && !linePassesMeshClearance(topAnchorPos, anchor.pos, trunk.modelId, anchor.diameterMm)) {
                         continue;
                     }
 
                     const candidateBraceRadius = Math.max(0.001, anchor.diameterMm / 2);
-                    if (checkSlantedCollision(topAnchorPos, candidateRootPos, trunk.modelId, candidateBraceRadius + 1.0)) {
+                    if (!singleRail && checkSlantedCollision(topAnchorPos, candidateRootPos, trunk.modelId, candidateBraceRadius + 1.0)) {
                         continue;
                     }
 
@@ -519,14 +534,23 @@ export function generateRequiredKickstands(
                         diameterMm: anchor.diameterMm,
                     };
 
+                    const columnTop = { ...candidateRootPos, z: anchor.pos.z - Math.hypot(hostDx, hostDy) };
+                    // Leave a genuine upright below the companion diagonal.
+                    if (singleRail && (columnTop.z <= root.diskHeight + root.coneHeight + anchor.diameterMm
+                        || Math.hypot(trunkDx, trunkDy) < AUTO_BRACING_HARD_RULES.latticeRailMinRunMm / 2)) continue;
+
                     const buildInput = {
                         modelId: trunk.modelId,
                         rootPos: candidateRootPos,
                         host: hostTarget,
+                        authoredColumn: singleRail ? { topPos: columnTop } : undefined,
                     };
 
                     try {
                         const trialBuild = buildKickstandData(buildInput);
+                        if (singleRail && checkSlantedCollision(candidateRootPos,
+                            { ...candidateRootPos, z: trialBuild.root.diskHeight + trialBuild.root.coneHeight },
+                            trunk.modelId, trialBuild.root.diameter / 2)) continue;
                         if (!builtKickstandPassesMeshClearance(trialBuild, trunk.modelId)) {
                             continue;
                         }

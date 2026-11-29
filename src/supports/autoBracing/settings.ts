@@ -60,6 +60,8 @@ export const AUTO_BRACING_HARD_RULES = {
     braceAngleDeg: 45,
     // Two supports can still form a useful X in their shared side plane.
     minGroupSize: 2,
+    /** Lateral travel that warrants a second rail on a tall isolated lattice post. */
+    latticeRailMinRunMm: 5,
     /** Maximum local neighbors selected for the side trellis around one shaft. */
     maxTrellisNeighborsPerSupport: 3,
     // A second axis must be separated by at least the ladder's own brace

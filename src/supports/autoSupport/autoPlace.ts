@@ -83,6 +83,7 @@ import { decideGridPlacement } from '../PlacementLogic/Grid/gridPlacement';
 import { calculateSmoothedNormal } from '../PlacementLogic/PlacementUtils';
 import { isShaftBlocked } from '../PlacementLogic/CollisionAvoidance';
 import { buildAutoBracedSnapshot } from '../autoBracing/autoBrace';
+import { SpatialHashGrid2D } from '../../volumeAnalysis/Islands/spatialHashGrid2D';
 import { getLatticeProfile } from './latticeProfiles';
 import { segmentToSegmentDistance } from '../geometry/segmentDistance';
 import { resolveSegmentEndpoints } from '../SupportPrimitives/Knot/segmentEndpoints';
@@ -949,70 +950,38 @@ export function logAutoPlaceTimings(timings: AutoPlaceTimings | null | undefined
  * Returns the decision kind so the orchestrator can tally.
  */
 // ---------------------------------------------------------------------------
-// Tent curtains
-// ---------------------------------------------------------------------------
-
-/** A tent leg this run placed: where it leaves the model and how it leans. */
-type TentLegRecord = { x: number; y: number; direction: { x: number; y: number }; leanDeg: number };
-
-/** Tent legs placed by the current run, for the curtain the next one joins. */
-let tentLegsThisRun: TentLegRecord[] = [];
-
-/** How far a placed tent leg sets the lean of a neighbour: a few anchor spacings. */
-const TENT_CURTAIN_RADIUS_MM = 6;
-
-function nearestTentCurtain(tipPos: Vec3): TentLegRecord | undefined {
-    let best: TentLegRecord | undefined;
-    let bestDistance = TENT_CURTAIN_RADIUS_MM;
-    for (const leg of tentLegsThisRun) {
-        const distance = Math.hypot(leg.x - tipPos.x, leg.y - tipPos.y);
-        if (distance <= bestDistance) {
-            bestDistance = distance;
-            best = leg;
-        }
-    }
-    return best;
-}
-
-// ---------------------------------------------------------------------------
 // Lattice columns
 // ---------------------------------------------------------------------------
 
-/** How far a column finger may reach to a post of its cell. */
-const TIP_FAN_RADIUS_MM = 8;
-/** Fingers one post carries at most: a small crown, not a bush. */
-const TIP_FAN_MAX_FINGERS = 3;
-
-/**
- * Splits a lattice preset's contacts into posts and fingers. The contacts of a
- * region's density grid and the stabilisation anchors are posts: each stands
- * its own trunk, and the bracing ties them into curtains. A floating point (a
- * contact of a small island apart from any region) is a finger: it is placed
- * after every post and hangs on the nearest one, so a column reaches it with
- * only the short member it needs.
- */
-function splitLatticePostsAndFingers(candidates: CandidatePoint[]): {
-    posts: CandidatePoint[];
-    fingers: CandidatePoint[];
-} {
-    const posts: CandidatePoint[] = [];
+/** Reserve spaced posts for bracing, then offer the remaining contacts to their crowns. */
+function splitLatticePostsAndFingers(candidates: CandidatePoint[], postSpacingMm: number) {
+    const posts = candidates.filter((c) => c.source === 'stabilization');
+    const tips = new SpatialHashGrid2D<Vec3>(postSpacingMm);
+    for (const { tipPos } of posts) tips.insert(tipPos.x, tipPos.y, tipPos);
     const fingers: CandidatePoint[] = [];
     for (const candidate of candidates) {
-        if (candidate.gridPoint || candidate.source === 'stabilization') posts.push(candidate);
-        else fingers.push(candidate);
+        if (candidate.source === 'stabilization') continue;
+        const { x, y, z } = candidate.tipPos;
+        if (!candidate.gridPoint || tips.query(x, y, postSpacingMm).some((p) =>
+            Math.hypot(x - p.x, y - p.y, z - p.z) < postSpacingMm)) {
+            fingers.push(candidate);
+        } else {
+            posts.push(candidate);
+            tips.insert(x, y, candidate.tipPos);
+        }
     }
     return { posts, fingers };
 }
 
-/** Room a tent leg keeps beyond touching a shaft that already stands. */
-const TENT_LEG_CLEARANCE_MM = 0.1;
+/** Room a lattice shaft keeps beyond touching a shaft that already stands. */
+const LATTICE_SHAFT_CLEARANCE_MM = 0.1;
 
 /**
- * Whether a tent leg of radius `legRadiusMm` from `from` to `to` keeps clear of
+ * Whether a lattice shaft of radius `legRadiusMm` from `from` to `to` keeps clear of
  * every shaft already in `state`: legs leaning different ways can cross, where
  * a vertical forest could not.
  */
-function tentLegClearOf(state: SupportState, legRadiusMm: number): (from: Vec3, to: Vec3) => boolean {
+function latticeShaftClearOf(state: SupportState, legRadiusMm: number): (from: Vec3, to: Vec3) => boolean {
     const shafts: Array<{ start: Vec3; end: Vec3; radiusMm: number; min: Vec3; max: Vec3 }> = [];
     for (const descriptor of SUPPORT_TYPES) {
         if (!descriptor.hasSegments) continue;
@@ -1044,7 +1013,7 @@ function tentLegClearOf(state: SupportState, legRadiusMm: number): (from: Vec3, 
     }
     return (from, to) => {
         for (const shaft of shafts) {
-            const reach = legRadiusMm + shaft.radiusMm + TENT_LEG_CLEARANCE_MM;
+            const reach = legRadiusMm + shaft.radiusMm + LATTICE_SHAFT_CLEARANCE_MM;
             if (shaft.max.x < Math.min(from.x, to.x) - reach || shaft.min.x > Math.max(from.x, to.x) + reach
                 || shaft.max.y < Math.min(from.y, to.y) - reach || shaft.min.y > Math.max(from.y, to.y) + reach
                 || shaft.max.z < Math.min(from.z, to.z) - reach || shaft.min.z > Math.max(from.z, to.z) + reach) continue;
@@ -1052,17 +1021,6 @@ function tentLegClearOf(state: SupportState, legRadiusMm: number): (from: Vec3, 
         }
         return true;
     };
-}
-
-function recordTentLeg(route: { basePos: Vec3; socketPos: Vec3 }): void {
-    const dx = route.basePos.x - route.socketPos.x;
-    const dy = route.basePos.y - route.socketPos.y;
-    const run = Math.hypot(dx, dy);
-    const rise = route.socketPos.z - route.basePos.z;
-    if (run < 1e-3 || rise <= 0) return;
-    const leanDeg = Math.atan2(run, rise) * 180 / Math.PI;
-    if (leanDeg < 1) return;
-    tentLegsThisRun.push({ x: route.socketPos.x, y: route.socketPos.y, direction: { x: dx / run, y: dy / run }, leanDeg });
 }
 
 function placeOneCandidate(
@@ -1085,11 +1043,8 @@ function placeOneCandidate(
     tipFanHostIds?: ReadonlySet<string>,
 ): { kind: PlacementOutcomeKind; draft: SupportState; rejectedReason?: RejectReason; preset?: 'detail' | 'structure' | 'anchor'; entityId?: string; stickCount?: number; fanRefusal?: FanLeafRefusal; mergeRefusal?: 'noHost' | 'rejected'; cavityFanRefusal?: string; gridFallback?: boolean } {
     const supportSettings = getSettings();
-    // A lattice preset builds its own cage: tent legs cannot stand on grid nodes,
-    // and the grid would fan contacts into a few trees and limit the bracing to
-    // its rows and columns. Its runs place as if the grid were off.
-    const tentProfile = getLatticeProfile(_settingsOverride?.sizingPreset ?? supportSettings.autoSupport?.sizingPreset)?.tent;
-    const gridEnabled = supportSettings.grid?.enabled === true && !ignoreGrid && !tentProfile;
+    const latticeProfile = getLatticeProfile(_settingsOverride?.sizingPreset ?? supportSettings.autoSupport?.sizingPreset);
+    const gridEnabled = supportSettings.grid?.enabled === true && !ignoreGrid && !latticeProfile;
     const snapshot = draft;
     let d = draft;
 
@@ -1120,7 +1075,23 @@ function placeOneCandidate(
     let mergeHostFound = false;
     let fanRefusal: FanLeafRefusal | undefined;
     if (tipFanHostIds && tipFanHostIds.size > 0) {
-        const pool = fanShaftPoints().filter((sp) => tipFanHostIds.has(sp.hostId));
+        const counts = new Map<string, number>();
+        const pool = fanShaftPoints().filter((sp) => {
+            if (!tipFanHostIds.has(sp.hostId)) return false;
+            const trunk = draft.trunks[sp.hostId];
+            if (candidate.gridPoint && trunk?.contactCone && latticeProfile) {
+                let count = counts.get(sp.hostId);
+                if (count === undefined) {
+                    count = countAttachmentsOnHost(sp.hostTypeId, sp.hostId, draft);
+                    counts.set(sp.hostId, count);
+                }
+                // Keep wider grid spans on independent braced posts as a crown fills.
+                const tip = trunk.contactCone.pos;
+                if (count >= 3 && Math.hypot(tip.x - tipPos.x, tip.y - tipPos.y, tip.z - tipPos.z) > latticeProfile.anchorSpacingMm) return false;
+            }
+            const top = trunk?.segments.at(-1)?.topJoint;
+            return top && sp.pos.z >= top.pos.z - MAX_LEAF_SPAN_BEFORE_BRANCH_MM;
+        });
         if (pool.length > 0) {
             const fan = fanLeafToHost(
                 tipPos,
@@ -1128,14 +1099,16 @@ function placeOneCandidate(
                 pool,
                 new Set(),
                 `auto-tipfan-${candidate.id}`,
-                TIP_FAN_RADIUS_MM,
-                TIP_FAN_RADIUS_MM,
+                MAX_LEAF_SPAN_BEFORE_BRANCH_MM,
+                MAX_LEAF_SPAN_BEFORE_BRANCH_MM,
                 Math.min(supportSettings.autoSupport?.leafFanMaxAngleDeg ?? LEAF_FAN_MAX_ANGLE_DEG, memberMaxAngleFromVerticalDeg()),
-                TIP_FAN_MAX_FINGERS,
+                _settingsOverride?.maxAttachmentsPerTrunk ?? supportSettings.autoSupport.maxAttachmentsPerTrunk,
                 draft,
                 mesh,
-                candidate.source as SupportOrigin,
+                ORIGIN_BY_SOURCE[candidate.source],
                 'nearest',
+                MAX_LEAF_SPAN_BEFORE_BRANCH_MM,
+                { normal: tipNormal, tipDiameterMm: candidate.tipDiameterMm ?? latticeProfile?.tip.contactDiameterMm },
             );
             if (fan.ok) {
                 logPlacement(`${typeWord(fan.kind)} (column finger) ${candidate.id} → ${fan.hostId} dist=${fan.distMm.toFixed(1)}mm angle=${fan.angleDeg.toFixed(0)}°`);
@@ -1150,7 +1123,7 @@ function placeOneCandidate(
         // standalone (peel distribution). A pillar standing next to an island
         // trunk attaches as a leaf instead of duplicating it; grid points
         // never attach to other grid trunks.
-        if (candidate.gridPoint && candidate.source === 'overhang' && gridHostIds && !tentProfile
+        if (candidate.gridPoint && candidate.source === 'overhang' && gridHostIds && !latticeProfile
             && !candidate.id.startsWith('grid-')) {
             const auto = supportSettings.autoSupport ?? {};
             const islandPool = fanShaftPoints()
@@ -1190,7 +1163,7 @@ function placeOneCandidate(
     // A lattice preset's regular contacts are posts: they stand their own
     // trunks rather than fanning or merging onto a neighbour, and its floating
     // points tried the posts above.
-    if (!gridEnabled && !candidate.gridPoint && candidate.source !== 'stabilization' && !tentProfile) {
+    if (!gridEnabled && !candidate.gridPoint && candidate.source !== 'stabilization' && !latticeProfile) {
         // Overhang-derived candidates (sub-threshold, non-anchor regions)
         // attach via the regular leaf-fanning path — a standalone straight
         // trunk next to fan leaves reads as a misplaced island support. No
@@ -1463,15 +1436,6 @@ function placeOneCandidate(
         _settingsOverride?.sizingPreset,
     );
     const isSmallIsland = (candidate.source !== 'overhang' && (candidate.islandAreaMm2 ?? 0) < 5) || candidate.zHeight < 15;
-    // Lattice presets route trunks as tent legs, each leaning with the nearest
-    // tent leg already placed so neighbours form one curtain.
-    const tent = tentProfile
-        ? {
-            maxLeanDeg: tentProfile.maxLeanDeg,
-            curtain: nearestTentCurtain(tipPos),
-            legClear: tentLegClearOf(d, (overrides.shaftDiameterMm ?? supportSettings.shaft.diameterMm) / 2),
-        }
-        : undefined;
     const trunkResult = buildTrunkData({
         tipPos,
         tipNormal,
@@ -1480,10 +1444,11 @@ function placeOneCandidate(
         overrides,
         isPreview: false,
         isSmallIsland,
-        ignoreGrid: ignoreGrid || Boolean(tentProfile),
-        tent,
+        ignoreGrid: ignoreGrid || Boolean(latticeProfile),
+        shaftClear: latticeProfile
+            ? latticeShaftClearOf(d, (overrides.shaftDiameterMm ?? supportSettings.shaft.diameterMm) / 2)
+            : undefined,
     });
-    if (tent && !trunkResult.error) recordTentLeg(trunkResult.route);
     // A near-plate type builds different geometry. Its own validation, not an
     // unused out-of-bounds trunk, decides whether that contact can be served.
     const claimedType = trunkResult.error === 'OUT_OF_BOUNDS'
@@ -1517,7 +1482,7 @@ function placeOneCandidate(
                     CAVITY_FAN_RADIUS_MM,
                     CAVITY_FAN_RADIUS_MM,
                     Math.min(auto.leafFanMaxAngleDeg ?? LEAF_FAN_MAX_ANGLE_DEG, memberMaxAngleFromVerticalDeg()),
-                    tentProfile ? Math.min(TIP_FAN_MAX_FINGERS, auto.maxAttachmentsPerTrunk ?? 12) : (auto.maxAttachmentsPerTrunk ?? 12),
+                    _settingsOverride?.maxAttachmentsPerTrunk ?? auto.maxAttachmentsPerTrunk ?? 12,
                     draft,
                     mesh,
                     candidate.source as SupportOrigin | undefined,
@@ -2432,6 +2397,7 @@ export function fanLeafToHost(
      *  the SHORTEST legal link, so it never spends more than that geometry
      *  forces. */
     rescueSpanOverrideMm?: number,
+    surfaceContact?: { normal: Vec3; tipDiameterMm?: number },
 ): FanLeafResult {
     // Single pass over the shaft pool: the ELIGIBLE sample (grid hosts accept
     // only up close) that is geometrically VALID (not same-Z, within the max
@@ -2538,7 +2504,9 @@ export function fanLeafToHost(
             pos: sp.pos,
             diameter: sp.diameter + 0.125,
         };
-        const resolved = resolveSurfaceNormal(target, mesh ?? undefined);
+        const resolved = surfaceContact
+            ? { point: target, normal: surfaceContact.normal }
+            : resolveSurfaceNormal(target, mesh);
         /**
          * The pre-test asks the question the member will have to answer at build
          * time, and no more. A leaf is one tapered cone from the host to the tip,
@@ -2640,7 +2608,7 @@ export function fanLeafToHost(
                 modelId,
                 parentKnot,
                 hostDiameterMm: sp.diameter,
-                tipContactDiameterMm: activeSizingBand().tipContactDiameterMm,
+                tipContactDiameterMm: surfaceContact?.tipDiameterMm ?? activeSizingBand().tipContactDiameterMm,
                 mesh: mesh ?? undefined,
             });
             if (built.supportData.error) {
@@ -2979,8 +2947,6 @@ export function computeAutoSupportPlan(
     // ------------------------------------------------------------------
 
     const autoSettings = normalizeAutoSupportSettings(settingsOverride ?? undefined);
-    // A run starts with no curtain: each run's tent legs lean with their own neighbours.
-    tentLegsThisRun = [];
 
     if (!autoSettings.enabled) {
         return null;
@@ -3271,11 +3237,8 @@ export function computeAutoSupportPlan(
      * budget at the end of the run. Report only: nothing downstream reads it.
      */
     const placedContacts: PlacedContact[] = [];
-    // A lattice preset places its contacts as posts, then floating points as
-    // fingers on them.
-    const latticeColumns = Boolean(getLatticeProfile(autoSettings.sizingPreset));
-    /** The entity each placed candidate became, so a finger can find its posts. */
-    const placedEntityByCandidate = new Map<string, string>();
+    const latticeProfile = getLatticeProfile(autoSettings.sizingPreset);
+    const postEntityIds = new Set<string>();
 
     // Analytics accumulators
     const presets = { detail: 0, structure: 0, anchor: 0 };
@@ -3296,7 +3259,9 @@ export function computeAutoSupportPlan(
         try {
             const result = placeOneCandidate(candidate, draft, settingsOverride, gridHostIds, resolvedMesh, modelCtx, false, tipFanHostIds);
             draft = result.draft;
-            if (result.entityId) placedEntityByCandidate.set(candidate.id, result.entityId);
+            if (latticeProfile && result.entityId && draft.trunks[result.entityId]) {
+                postEntityIds.add(result.entityId);
+            }
             // A fan host is a type whose shaft the pool offers, which is what
             // `canBeGridHost` declares. Recorded so later candidates fan to a
             // grid-placed host only up close.
@@ -3383,21 +3348,16 @@ export function computeAutoSupportPlan(
     // candidate would cost more than the placement does.
     let placementIndex = 0;
     const placementTotal = candidates.length;
-    // A lattice preset places its posts first, every regular contact, then the
-    // floating points as fingers on them.
-    const columns = latticeColumns ? splitLatticePostsAndFingers(candidates) : null;
+    // Half a brace span leaves room for the zigzag between neighbouring posts.
+    const columns = latticeProfile ? splitLatticePostsAndFingers(candidates, latticeProfile.brace.spanMm / 2) : null;
     const ordered = columns ? [...columns.posts, ...columns.fingers] : candidates;
-    const fingerIds = new Set(columns?.fingers.map((finger) => finger.id) ?? []);
-    const postEntityIds = new Set<string>();
     for (const candidate of ordered) {
         if (onProgress !== undefined
             && (placementIndex % 16 === 0 || placementIndex + 1 === placementTotal)) {
             onProgress({ phase: 'Placing supports', done: placementIndex + 1, total: placementTotal });
         }
         placementIndex++;
-        placeOne(candidate, fingerIds.has(candidate.id) ? postEntityIds : undefined);
-        const placed = placedEntityByCandidate.get(candidate.id);
-        if (columns && !fingerIds.has(candidate.id) && placed) postEntityIds.add(placed);
+        placeOne(candidate, columns && placementIndex > columns.posts.length ? postEntityIds : undefined);
     }
 
     timingEnd('placement');
@@ -3419,9 +3379,8 @@ export function computeAutoSupportPlan(
         memberMaxAngleFromVerticalDeg(),
     );
     let consolidated = 0;
-    // A lattice preset keeps its posts standing: consolidation would fan them
-    // into one another as bushes instead of braced curtains.
-    for (let pass = 0; pass < (skipConsolidation || latticeColumns ? 0 : 3); pass++) {
+    // Lattice placement has already assigned its crowns and bracing posts.
+    for (let pass = 0; pass < (skipConsolidation || latticeProfile ? 0 : 3); pass++) {
         let convertedThisPass = 0;
         // One pool per pass, maintained as pillars convert. A conversion
         // deletes the pillar it replaces, and `collectFanShaftPoints` walks
@@ -3575,18 +3534,19 @@ export function computeAutoSupportPlan(
     // iterating until the coverage target is met or nothing more places.
     let gapFilledTrunks = 0;
     for (let pass = 0; pass < MAX_GAP_FILL_PASSES; pass++) {
-        // Reads the committed store, not the draft: the run's own supports are
+        // Lattice crowns cover their neighbours during this run. Other presets
+        // read the committed store: the run's own supports are
         // not counted here. Left as-is deliberately (a worker seeds the store
         // with the pre-run state so it matches the main thread); switching to
         // `draft` converges properly and moves placement by one twig on the
         // signature fixture. See docs/dev/backlog.md.
-        const tips = collectSupportTips(getSnapshot());
+        const tips = collectSupportTips(latticeProfile ? draft : getSnapshot());
         const gapCandidates = buildGapFillCandidates(overhangIslands, autoSettings, tips)
             .map((c): CandidatePoint => ({ ...c, modelId }));
         if (gapCandidates.length === 0) break;
         let placedThisPass = 0;
         for (const c of gapCandidates) {
-            const kind = placeOne(c) as PlacementOutcomeKind;
+            const kind = placeOne(c, latticeProfile ? postEntityIds : undefined) as PlacementOutcomeKind;
             if (kind !== 'reject' && getSupportTypeDescriptor(kind).placementRule?.metric === 'tipHeight') placedThisPass++;
         }
         gapFilledTrunks += placedThisPass;
@@ -3747,7 +3707,7 @@ export function computeAutoSupportPlan(
                 fanRadiusMm,
                 GRID_HOST_FAN_RADIUS_MM,
                 fanMaxAngleDeg,
-                latticeColumns ? Math.min(TIP_FAN_MAX_FINGERS, autoSettings.maxAttachmentsPerTrunk) : autoSettings.maxAttachmentsPerTrunk,
+                autoSettings.maxAttachmentsPerTrunk,
                 draft,
                 resolvedMesh ?? undefined,
                 island.source === 'overhang' ? 'overhang' : 'island',
@@ -3897,7 +3857,7 @@ export function computeAutoSupportPlan(
                     host = candidate;
                 }
                 if (!host) continue;
-                if (isHostAtAttachmentCapacity(host.hostTypeId, host.hostId, latticeColumns ? Math.min(TIP_FAN_MAX_FINGERS, autoSettings.maxAttachmentsPerTrunk) : autoSettings.maxAttachmentsPerTrunk, draft)) continue;
+                if (isHostAtAttachmentCapacity(host.hostTypeId, host.hostId, autoSettings.maxAttachmentsPerTrunk, draft)) continue;
 
                 try {
                     const resolved = resolveSurfaceNormal({ x: gx, y: gy, z: cellZ }, mesh);

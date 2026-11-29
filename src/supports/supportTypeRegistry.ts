@@ -1426,6 +1426,8 @@ export interface LateralStabiliserRequest {
     settings: unknown;
     /** Bracing axes already satisfied, so the generator knows what is missing. */
     existingEdges: ReadonlyArray<{ a: string; b: string; angleRad: number }>;
+    /** Lattice runs generate supports only for the selected models. */
+    latticeModelIds?: ReadonlySet<string>;
     gridSettings: { enabled: boolean; spacingMm: number };
 }
 

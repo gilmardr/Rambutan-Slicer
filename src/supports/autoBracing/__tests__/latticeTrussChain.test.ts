@@ -127,3 +127,33 @@ test('on a 45° lean the chain alternates a level and an upright member', () => 
     assert.ok(!kinds.includes('other'), `every link on the lean is level or upright (${kinds.join(', ')})`);
     for (let k = 1; k < kinds.length; k++) assert.notEqual(kinds[k], kinds[k - 1], 'level and upright alternate');
 });
+
+
+test('one long lateral arm gets a single tapered partner with braces above and below the bend', () => {
+    const placement = { sizingPreset: 'sculpture-lattice', modelIds: ['m'] };
+    const settings = createDefaultAutoBracingSettings();
+    const result = buildAutoBracedSnapshot(row(1, 4, 20, 34, 14), settings, placement);
+    const state = result.snapshot;
+    const partners = Object.values(state.kickstands);
+    assert.equal(partners.length, 1);
+    const rail = partners[0];
+    const base = state.roots[rail.rootId].transform.pos;
+    const bend = rail.segments[0].topJoint!.pos;
+    assert.deepEqual([bend.x, bend.y], [base.x, base.y]);
+    const joinedShafts = Object.values(state.braces).flatMap((brace) =>
+        [state.knots[brace.startKnotId]!.parentShaftId, state.knots[brace.endKnotId]!.parentShaftId]);
+    assert.ok(joinedShafts.includes('v0'), 'lower column is braced');
+    assert.ok(joinedShafts.includes('d0'), 'upper arm is braced');
+    const again = buildAutoBracedSnapshot(state, settings, placement).snapshot;
+    assert.equal(Object.keys(again.roots).length, 2, 'regenerating keeps only the current feet');
+    assert.equal(Object.keys(again.knots).length, Object.keys(state.knots).length);
+});
+
+test('a short isolated shaft has no extra foot or braces', () => {
+    for (const drift of [0, 2]) {
+        const result = buildAutoBracedSnapshot(row(1, 4, 6, 10, drift), createDefaultAutoBracingSettings(),
+            { sizingPreset: 'fine-lattice', modelIds: ['m'] });
+        assert.equal(Object.keys(result.snapshot.kickstands).length, 0);
+        assert.equal(result.generatedBraceCount, 0);
+    }
+});

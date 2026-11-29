@@ -87,8 +87,6 @@ export interface RouterStats {
     rootsSamples: number;
     /** Base positions the ring search tried. */
     baseCandidates: number;
-    /** Trunks committed as one straight tent leg. */
-    tentLegs: number;
     /**
      * How the joint searches ended: `found`, `never-cleared` (no column inside
      * the envelope) or `probe-budget` (the walk ran out of probes first). Which
@@ -122,7 +120,6 @@ const routerStats: RouterStats = {
     rootsChecks: 0,
     rootsSamples: 0,
     baseCandidates: 0,
-    tentLegs: 0,
     jointOutcomes: {},
     foundProbeBuckets: [0, 0, 0, 0, 0],
     maxFoundProbes: 0,
@@ -155,31 +152,9 @@ export interface SmartPlacementV3Context {
      * placement that cannot meet the shape rule is re-resolved without it.
      */
     ignoreGrid?: boolean;
-    /**
-     * Tent routing, for the lattice presets: where the socket has no clear
-     * vertical drop, the trunk is one straight leg leaning up to `maxLeanDeg`
-     * from vertical, from the socket to its root, instead of a 45° diagonal and
-     * a drop. A `curtain` lean, when given, is tried first and even where the
-     * vertical would clear, so neighbouring trunks lean together and the
-     * bracing can lattice them as one panel.
-     */
-    tent?: TentRouting;
+    /** Checks a proposed lattice member against shafts already standing. */
+    shaftClear?: (from: Vec3, to: Vec3) => boolean;
 }
-
-export interface TentRouting {
-    maxLeanDeg: number;
-    curtain?: { direction: { x: number; y: number }; leanDeg: number };
-    /**
-     * Whether a leg from the socket to its root keeps clear of the supports
-     * already standing. A vertical forest cannot cross itself; legs leaning in
-     * different directions can, so the caller that knows the forest says.
-     */
-    legClear?: (from: Vec3, to: Vec3) => boolean;
-}
-
-/** The lean steps the tent search tries, from nearly upright up to the limit. */
-const TENT_LEAN_STEP_DEG = 2.5;
-const TENT_MIN_LEAN_DEG = 2.5;
 
 // Standoff from model geometry, matching the shaft collision gate used
 // everywhere else in the support system.
@@ -741,71 +716,6 @@ export function calculateSmartPlacementV3(
         segmentBlockedBetween,
     });
 
-    // Tent routing: one straight leg from the socket to a root, leaning
-    // `leanDeg` from vertical along `direction`. The grid does not snap it: a
-    // node would bend the leg, and the leg is the whole point.
-    const tent = context?.tent;
-    const tentSockets = tent
-        ? [straightCone, ...getDeviationCones(straightCone.coneStartPos)]
-        : [];
-    const tentLeg = (direction: { x: number; y: number }, leanDeg: number): TrunkPlacementResult | null => {
-        const dirLength = Math.hypot(direction.x, direction.y);
-        if (dirLength < 1e-6) return null;
-        for (const candidate of tentSockets) {
-            if (contactConeBlockedAt(candidate.coneStartPos, candidate.socketPos)) continue;
-            if (!coneKeepsContactOnTop(candidate)) continue;
-            const rise = candidate.socketPos.z - rootTopZ;
-            if (rise <= MIN_VERTICAL_LEG_MM) continue;
-            const lateral = rise * Math.tan(leanDeg * Math.PI / 180);
-            const xy = {
-                x: candidate.socketPos.x + (direction.x / dirLength) * lateral,
-                y: candidate.socketPos.y + (direction.y / dirLength) * lateral,
-            };
-            if (rootsBlockedAt(xy.x, xy.y)) continue;
-            const rootTopTarget: Vec3 = { x: xy.x, y: xy.y, z: rootTopZ };
-            if (segmentBlockedBetween(candidate.socketPos, rootTopTarget)) continue;
-            if (tent?.legClear && !tent.legClear(candidate.socketPos, rootTopTarget)) continue;
-            // One point on the leg itself, so the builder keeps the leg straight
-            // instead of standing a vertical post under the socket.
-            const t = 0.65;
-            const mid: Vec3 = {
-                x: rootTopTarget.x + (candidate.socketPos.x - rootTopTarget.x) * t,
-                y: rootTopTarget.y + (candidate.socketPos.y - rootTopTarget.y) * t,
-                z: rootTopTarget.z + (candidate.socketPos.z - rootTopTarget.z) * t,
-            };
-            routerStats.tentLegs++;
-            publishDebug({
-                status: 'routed',
-                reason: `tent leg, ${leanDeg.toFixed(1)}deg from vertical`,
-                resolvedSocketPos: candidate.socketPos,
-                basePos: { x: xy.x, y: xy.y, z: 0 },
-                finalChain: [candidate.socketPos, mid, rootTopTarget],
-                straightPreflightClear,
-                rootsFitStraightDown,
-                routerProbes: 0,
-            });
-            return {
-                ...standard,
-                socketPos: candidate.socketPos,
-                joints: [mid],
-                constructionJoints: [],
-                basePos: { x: xy.x, y: xy.y, z: 0 },
-                unsnappedBottomPos: { x: xy.x, y: xy.y, z: 0 },
-                snappedNodeKey: null,
-                coneAxis: candidate.coneAxis,
-                error: undefined,
-                gridIgnored: gridEnabled || ignoredGrid,
-            };
-        }
-        return null;
-    };
-    // 0. The curtain lean comes first: neighbours lean together even where one
-    //    of them could stand straight, so the panel stays a panel.
-    if (tent?.curtain && tent.curtain.leanDeg <= tent.maxLeanDeg + 1e-6) {
-        const leg = tentLeg(tent.curtain.direction, tent.curtain.leanDeg);
-        if (leg) return leg;
-    }
-
     // 1. Straight: the column below the socket is clear and a root fits there.
     //    Nothing to route, and this is the strongest shape there is. The cone
     //    comes first and may walk around the tip, because a cone leaning into
@@ -817,7 +727,7 @@ export function calculateSmartPlacementV3(
         if (!coneKeepsContactOnTop(candidate)) continue;
         const columnEnd = { x: candidate.socketPos.x, y: candidate.socketPos.y, z: rootTopZ };
         if (segmentBlockedBetween(candidate.socketPos, columnEnd)) continue;
-        if (tent?.legClear && !tent.legClear(candidate.socketPos, columnEnd)) continue;
+        if (context?.shaftClear && !context.shaftClear(candidate.socketPos, columnEnd)) continue;
         if (rootsBlockedAt(candidate.socketPos.x, candidate.socketPos.y)) continue;
         perfMark('router:base');
         const base = resolveBase({
@@ -878,23 +788,6 @@ export function calculateSmartPlacementV3(
         };
     }
 
-    // 1b. Tent routing: no clear vertical drop, so one straight leg at the
-    //     least lean that clears, outward first. The diagonal-and-drop below is
-    //     the fallback for a contact no leg up to the limit can serve.
-    if (tent) {
-        const outwardXY = standard.coneAxis ?? input.tipNormal;
-        const fan = buildDirectionFan(
-            Math.hypot(outwardXY.x, outwardXY.y) > 1e-6 ? { x: outwardXY.x, y: outwardXY.y } : null,
-            DIRECTION_COUNT,
-        );
-        for (let leanDeg = TENT_MIN_LEAN_DEG; leanDeg <= tent.maxLeanDeg + 1e-6; leanDeg += TENT_LEAN_STEP_DEG) {
-            for (const direction of fan) {
-                const leg = tentLeg(direction, Math.min(leanDeg, tent.maxLeanDeg));
-                if (leg) return leg;
-            }
-        }
-    }
-
     // 2. One diagonal to a column that clears, then straight down. The fan is
     //    ordered so the way off the surface the tip is attached to is tried
     //    first; every direction is tried before giving up.
@@ -952,6 +845,7 @@ export function calculateSmartPlacementV3(
             : findEscapeJoint(sdf, startSocket, rootTopZ, {
                 ...jointSearchShared,
                 stepMm: WALK_STEP_MM,
+                shaftClear: context?.shaftClear,
                 directions: buildDirectionFan(
                     outward.lengthSq() > 1e-6 ? { x: outward.x, y: outward.y } : null,
                     DIRECTION_COUNT,
@@ -986,7 +880,10 @@ export function calculateSmartPlacementV3(
         const joints: Vec3[] = [jointPos];
         // The cone the chain leaves from: aimed at the joint when that lines the
         // cone up with the shaft, otherwise the socket that cleared.
-        const cone = resolveConeSocketAndAxis({
+        // Keep the checked lattice socket so the upper shaft follows the 45° ray
+        // exactly. A pair bending in the same direction can then take level and
+        // upright braces all the way along that ray.
+        const cone = context?.shaftClear ? socketCandidate : resolveConeSocketAndAxis({
             socketPos: startSocket,
             joints,
             tipPos: input.tipPos,
@@ -1052,8 +949,8 @@ export function calculateSmartPlacementV3(
             refusalProbes = found.probes;
             continue;
         }
-        // In tent mode the forest leans, so the chain must keep clear of it too.
-        if (tent?.legClear && (!tent.legClear(cone.socketPos, jointPos) || !tent.legClear(jointPos, base.rootTopTarget))) {
+        // Recheck the final socket after the cone has been aligned to the bend.
+        if (context?.shaftClear && !context.shaftClear(cone.socketPos, jointPos)) {
             refusalReason = 'rejected chain: crosses a support already standing';
             refusalProbes = found.probes;
             continue;

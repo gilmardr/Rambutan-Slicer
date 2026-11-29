@@ -62,6 +62,8 @@ export interface EscapeJointSearchOptions {
      * own column than the one it already has.
      */
     directions: Array<{ x: number; y: number }>;
+    /** Checks a lattice member against supports already standing. */
+    shaftClear?: (from: Vec3, to: Vec3) => boolean;
     /** True when the roots volume can sit at this XY. */
     baseFitsAt: (x: number, y: number) => boolean;
 }
@@ -174,6 +176,13 @@ export function findEscapeJoint(
             if (!segmentClear(previous, point)) break;
 
             if (columnClear(point.x, point.y, point.z) && opts.baseFitsAt(point.x, point.y)) {
+                if (opts.shaftClear) {
+                    if (!opts.shaftClear(socketPos, point)) break;
+                    if (!opts.shaftClear(point, { x: point.x, y: point.y, z: rootTopZ })) {
+                        previous = point;
+                        continue;
+                    }
+                }
                 best = { joint: point, leanFromVerticalDeg: leanDeg, lateralMm, directionIndex };
                 // This walk cannot beat itself: lateral only grows along it.
                 break;

@@ -28,7 +28,7 @@ import type { DetectedIsland } from '../../volumeAnalysis/Islands/types';
 /**
  * The lattice presets on the reference figure: a body on a plinth a little wider
  * than it, arms reaching past the plinth 20 mm up. The arm contacts over the
- * plinth have no clear vertical drop, so they lean out as tent curtains, and the
+ * plinth have no clear vertical drop, so the upper shafts reach over the plinth, and the
  * bracing lattices them. This drives the generation end to end, as the worker
  * does, and checks the forest and its export geometrically.
  */
@@ -166,37 +166,35 @@ for (const presetId of ['sculpture-lattice', 'fine-lattice']) {
         }
     });
 
-    test(`${presetId}: the trunks over the plinth lean as tent legs, no more than 30°`, () => {
+    test(`${presetId}: both the upright and the lateral part of the posts carry braces`, () => {
         const { plan } = generate(presetId);
-        const members = trunkMembers(plan.support);
-        let leaning = 0;
-        for (const trunkId of new Set(members.map((m) => m.trunkId))) {
-            const own = members.filter((m) => m.trunkId === trunkId);
-            const bottom = own.reduce((lo, m) => (m.start.z < lo.z ? m.start : lo), own[0].start);
-            const top = own.reduce((hi, m) => (m.end.z > hi.z ? m.end : hi), own[0].end);
-            const lean = leanDeg(bottom, top);
-            if (lean > 1) leaning++;
-            // A tent leg is straight: every segment leans as the whole trunk does.
-            if (lean > 1 && lean <= 30.5) {
-                for (const m of own) assert.ok(Math.abs(leanDeg(m.start, m.end) - lean) < 1, `trunk ${trunkId} is not one straight leg`);
+        const state = plan.support;
+        const vertical = new Set<string>();
+        const lateral = new Set<string>();
+        for (const trunk of Object.values(state.trunks)) {
+            for (const [index, segment] of trunk.segments.entries()) {
+                const ends = resolveSegmentEndpoints(trunk, segment, index, { root: state.roots[trunk.rootId] })!;
+                const lean = leanDeg(ends.start, ends.end);
+                if (index === 0) assert.ok(lean < 0.01, 'every post rises vertically from the plate');
+                if (lean < 0.01) vertical.add(segment.id);
+                else {
+                    assert.ok(Math.abs(lean - 45) < 0.1, 'the upper member follows the escape diagonal');
+                    lateral.add(segment.id);
+                }
             }
         }
-        assert.ok(leaning >= members.length / 4, 'the arm contacts over the plinth lean out');
+        const bracesOn = (shafts: Set<string>) => Object.values(state.braces).filter((brace) =>
+            [brace.startKnotId, brace.endKnotId].every((id) => shafts.has(state.knots[id]!.parentShaftId)));
+        assert.ok(bracesOn(vertical).length >= 2, 'zigzag between vertical members');
+        assert.ok(bracesOn(lateral).length >= 2, 'braces between inclined members above the bends');
     });
 
-    test(`${presetId}: the regular contacts are braced posts and the floating points hang on them as fingers`, () => {
-        // The contacts of the arms' density grid are posts, every one braced to
-        // a partner, with no consolidation crowding leaves onto them; the two
-        // fingertips, small islands apart from the arm, hang on a post as short
-        // fingers instead of standing their own trunks.
+    test(`${presetId}: nearby arm contacts share short terminal fingers`, () => {
         const { plan } = generate(presetId);
         const state = plan.support;
         const trunkIds = Object.keys(state.trunks);
         const leaves = Object.values(state.leaves);
-        assert.ok(leaves.length >= 2, `${leaves.length} fingers for the two fingertips`);
-        // Beyond the fingertips, only the coverage pass's stubs over gaps the
-        // posts left: no consolidation crowds the posts (that was half the forest).
-        assert.ok(leaves.length <= Math.max(4, trunkIds.length * 0.3), `${leaves.length} leaves for ${trunkIds.length} posts: the posts are crowded`);
+        assert.ok(leaves.length > 2, 'regular arm contacts also share the crowns');
         const fingertipsReached = leaves.filter((leaf) => Math.abs(Math.abs(leaf.contactCone.pos.x) - 14) < 1 && Math.abs(leaf.contactCone.pos.y - 4.5) < 1);
         assert.equal(fingertipsReached.length, 2, 'both fingertips hang on a post');
 
@@ -206,9 +204,16 @@ for (const presetId of ['sculpture-lattice', 'fine-lattice']) {
         for (const leaf of leaves) {
             const host = segmentOwner.get(state.knots[leaf.parentKnotId]?.parentShaftId ?? '');
             assert.ok(host, 'a finger hangs on a post');
-            perPost.set(host!, (perPost.get(host!) ?? 0) + 1);
+            const knot = state.knots[leaf.parentKnotId]!.pos;
+            const tip = leaf.contactCone.pos;
+            const socket = state.trunks[host]!.segments.at(-1)!.topJoint!.pos;
+            assert.ok(knot.z >= socket.z - 6.01, 'the finger starts near the top of its post');
+            assert.ok(Math.hypot(tip.x - knot.x, tip.y - knot.y, tip.z - knot.z) <= 6.01, 'short finger');
+            perPost.set(host, (perPost.get(host) ?? 0) + 1);
         }
-        for (const [post, count] of perPost) assert.ok(count <= 3, `post ${post} carries ${count} fingers`);
+        assert.ok([...perPost.values()].some((count) => count > 3), 'nearby contacts can share a fourth finger');
+        const limit = getAutoSupportPreset(presetId)!.settings.maxAttachmentsPerTrunk;
+        for (const [post, count] of perPost) assert.ok(count <= limit, `post ${post} carries ${count} fingers`);
 
         const bracedWith = new Map<string, Map<string, number>>();
         for (const brace of Object.values(state.braces)) {
@@ -242,7 +247,7 @@ for (const presetId of ['sculpture-lattice', 'fine-lattice']) {
 
     test(`${presetId}: grid mode does not turn the cage into a few fanned trees`, () => {
         // The desktop app runs with the grid on by default. A lattice preset's
-        // tent legs cannot stand on grid nodes, and the grid restricts bracing to
+        // posts can stand between grid nodes, and the grid restricts bracing to
         // its rows and columns, so with the grid on the arms got a few trunks,
         // many fanned branches and almost no lattice.
         const free = generate(presetId, false).plan.support;
