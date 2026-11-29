@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { buildAutoBracedSnapshot } from '../autoBrace';
+import { createDefaultAutoBracingSettings } from '../settings';
+import { createEmptySupportCollections } from '../../supportTypeRegistry';
+import type { SupportState } from '../../types';
+
+/**
+ * A trunk that drifts sideways — a vertical leg up to `kinkZ`, then a straight
+ * lean of `driftMm` in X up to `topZ` — is still a shaft a brace can join.
+ *
+ * The brace rise is solved from `dz = slope × plan distance at (z + dz)`. On a
+ * vertical shaft that distance does not depend on dz and one step settles it;
+ * on two shafts leaning the same way it swings between two values (5 → 0 → 5 mm
+ * here), so the old three-step iteration ended on 0 and refused the brace. Every
+ * tier above the bend was lost, and drifting forests had no lattice on the lean.
+ */
+function driftingForest(points: ReadonlyArray<readonly [number, number]>, kinkZ: number, topZ: number, driftMm: number): SupportState {
+    const snapshot: SupportState = {
+        ...createEmptySupportCollections(),
+        selectedId: null,
+        selectedCategory: null,
+        hoveredId: null,
+        hoveredCategory: 'none',
+        interactionWarning: null,
+    };
+    points.forEach(([x, y], i) => {
+        snapshot.roots[`r${i}`] = {
+            id: `r${i}`,
+            modelId: 'm',
+            transform: { pos: { x, y, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 } },
+            diameter: 3,
+            diskHeight: 0.5,
+            coneHeight: 0.5,
+        };
+        snapshot.trunks[`t${i}`] = {
+            id: `t${i}`,
+            typeId: 'trunk',
+            modelId: 'm',
+            rootId: `r${i}`,
+            segments: [
+                { id: `v${i}`, diameter: 1, topJoint: { id: `jv${i}`, pos: { x, y, z: kinkZ }, diameter: 1.2 } },
+                { id: `d${i}`, diameter: 1, topJoint: { id: `jd${i}`, pos: { x: x + driftMm, y, z: topZ }, diameter: 1.2 } },
+            ],
+        };
+    });
+    return snapshot;
+}
+
+const GRID_2x3 = [[0, 0], [5, 0], [10, 0], [0, 5], [5, 5], [10, 5]] as const;
+
+function bracesOnLean(snapshot: SupportState) {
+    return Object.values(snapshot.braces).filter((brace) => {
+        const start = snapshot.knots[brace.startKnotId]!;
+        const end = snapshot.knots[brace.endKnotId]!;
+        return start.parentShaftId.startsWith('d') || end.parentShaftId.startsWith('d');
+    });
+}
+
+test('trunks leaning the same way at 45° are braced on the lean, not only below the bend', () => {
+    const result = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 10, 18, 8), createDefaultAutoBracingSettings());
+    const onLean = bracesOnLean(result.snapshot);
+    assert.ok(onLean.length > 0, `no brace joins the leaning part (${result.generatedBraceCount} braces in all)`);
+});
+
+test('a brace on the lean keeps the target slope', () => {
+    const result = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 10, 18, 8), createDefaultAutoBracingSettings());
+    for (const brace of bracesOnLean(result.snapshot)) {
+        const start = result.snapshot.knots[brace.startKnotId]!.pos;
+        const end = result.snapshot.knots[brace.endKnotId]!.pos;
+        const run = Math.hypot(end.x - start.x, end.y - start.y);
+        const rise = Math.abs(end.z - start.z);
+        // Default slope is 45°: rise equals run, to the solver's tolerance.
+        assert.ok(Math.abs(rise - run) < 0.05, `brace leans ${(Math.atan2(rise, run) * 180 / Math.PI).toFixed(1)}° instead of 45°`);
+        assert.ok(run > 0.5, 'a brace with no run is not a brace');
+    }
+});
+
+test('a long lean from low on the trunk is braced along its length', () => {
+    // Bend at 4 mm, then 14 mm of drift up to 18 mm: almost the whole trunk leans.
+    const result = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 4, 18, 14), createDefaultAutoBracingSettings());
+    const highest = Math.max(...Object.values(result.snapshot.braces).map((brace) =>
+        Math.max(result.snapshot.knots[brace.startKnotId]!.pos.z, result.snapshot.knots[brace.endKnotId]!.pos.z)));
+    assert.ok(highest > 8, `braces stop at ${highest.toFixed(1)} mm on trunks 18 mm tall`);
+});
+
+test('vertical trunks are braced exactly as before', () => {
+    const vertical = driftingForest(GRID_2x3, 10, 18, 0);
+    const result = buildAutoBracedSnapshot(vertical, createDefaultAutoBracingSettings());
+    for (const brace of Object.values(result.snapshot.braces)) {
+        const start = result.snapshot.knots[brace.startKnotId]!.pos;
+        const end = result.snapshot.knots[brace.endKnotId]!.pos;
+        assert.ok(Math.abs(Math.abs(end.z - start.z) - Math.hypot(end.x - start.x, end.y - start.y)) < 0.05);
+    }
+    assert.ok(result.generatedBraceCount > 0);
+});

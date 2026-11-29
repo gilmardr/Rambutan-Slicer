@@ -46,6 +46,47 @@ function maxHorizontalRunFromBraceLen(maxBraceLenMm: number): number {
     return maxBraceLenMm;
 }
 
+const BRACE_RISE_SCAN_STEP_MM = 0.25;
+
+/**
+ * The smallest rise dz in [minDz, maxDz] at which a brace from the low anchor
+ * reaches the high shaft at the target slope: `riseAt(dz) = dz`, where `riseAt`
+ * is the rise the slope asks for at that height. Below the answer the brace
+ * would be too shallow (`riseAt(dz) > dz`); it is bracketed by a scan and then
+ * bisected. Null when the high shaft ends first, or when the brace has no run.
+ */
+function solveBraceRise(
+    riseAt: (dz: number) => number | null,
+    minDz: number,
+    maxDz: number,
+): number | null {
+    const excess = (dz: number): number | null => {
+        const rise = riseAt(dz);
+        return rise === null ? null : rise - dz;
+    };
+    let below = minDz;
+    const start = excess(below);
+    if (start === null || start <= 0) return null;
+    for (let dz = minDz + BRACE_RISE_SCAN_STEP_MM; dz < maxDz + BRACE_RISE_SCAN_STEP_MM; dz += BRACE_RISE_SCAN_STEP_MM) {
+        const at = Math.min(dz, maxDz);
+        const value = excess(at);
+        if (value === null) return null;
+        if (value <= 0) {
+            let above = at;
+            for (let i = 0; i < 30 && above - below > 1e-4; i++) {
+                const mid = (below + above) / 2;
+                const midValue = excess(mid);
+                if (midValue === null || midValue <= 0) above = mid;
+                else below = mid;
+            }
+            return above;
+        }
+        below = at;
+        if (at >= maxDz) break;
+    }
+    return null;
+}
+
 type SegmentSample = {
     segmentId: string;
     segment: Segment;
@@ -1206,42 +1247,76 @@ export function buildAutoBracedSnapshot(
                     + (sameTierAnchor.pos.y - lowAnchor.pos.y) ** 2,
                 ));
 
-                let highAnchor: AnchorPoint | null = null;
+                // The rise the target slope asks for when the high end sits dz
+                // above the low one, or null once dz runs off the high shaft.
+                const riseAt = (dz: number): number | null => {
+                    const anchor = resolveAnchorAtZ(highS, atZ + dz);
+                    if (!anchor) return null;
+                    return Math.max(minRiseMm, slope * Math.sqrt(
+                        (anchor.pos.x - lowAnchor.pos.x) ** 2
+                        + (anchor.pos.y - lowAnchor.pos.y) ** 2,
+                    ));
+                };
+
+                // On vertical shafts the plan distance does not depend on dz,
+                // so this settles in one step.
+                let converged = false;
+                // Three steps without settling still left a usable rise, close to
+                // the slope, which the brace has always been placed at.
+                let unsettledButUsable = true;
                 for (let iter = 0; iter < 3; iter++) {
-                    highAnchor = resolveAnchorAtZ(highS, atZ + dzGuess);
-                    if (!highAnchor) return;
-                    const hDist = Math.sqrt(
-                        (highAnchor.pos.x - lowAnchor.pos.x) ** 2
-                        + (highAnchor.pos.y - lowAnchor.pos.y) ** 2,
-                    );
-                    const nextGuess = Math.max(minRiseMm, hDist * slope);
+                    const nextGuess = riseAt(dzGuess);
+                    if (nextGuess === null) {
+                        unsettledButUsable = false;
+                        break;
+                    }
                     if (Math.abs(nextGuess - dzGuess) < 0.01) {
                         dzGuess = nextGuess;
+                        converged = true;
                         break;
                     }
                     dzGuess = nextGuess;
-                    if (dzGuess < EPS) return;
+                    if (dzGuess < EPS) {
+                        unsettledButUsable = false;
+                        break;
+                    }
+                }
+                // On shafts that lean, it can swing instead: two trunks drifting
+                // the same way at 45° alternate between a rise and zero and never
+                // settle. Search the high shaft for the first height that does,
+                // and keep the unsettled rise as the fallback it always was.
+                const rises: number[] = [];
+                if (converged) {
+                    rises.push(dzGuess);
+                } else {
+                    const solved = solveBraceRise(riseAt, Math.max(minRiseMm, EPS), highS.topReferenceZ - atZ);
+                    if (solved !== null) rises.push(solved);
+                    if (unsettledButUsable) rises.push(dzGuess);
                 }
 
-                if (!ignoreMaxDistance && dzGuess > maxRun * slope + EPS) return;
+                // The brace a rise lands, or null when a limit refuses it.
+                const fit = (rise: number) => {
+                    if (!ignoreMaxDistance && rise > maxRun * slope + EPS) return null;
+                    if (atZ >= lowS.topReferenceZ - 0.1 || atZ + rise >= highS.topReferenceZ - 0.1) return null;
+                    const anchor = resolveAnchorAtZ(highS, atZ + rise);
+                    if (!anchor) return null;
+                    const runX = anchor.pos.x - lowAnchor.pos.x;
+                    const runY = anchor.pos.y - lowAnchor.pos.y;
+                    if (activeGridSettings.enabled && !gridDiagonalPairKeys.has(pairKey(lowS.supportId, highS.supportId))) {
+                        if (!ignoreMaxDistance && !isCardinalDelta(runX, runY, activeGridSettings.spacingMm)) return null;
+                    }
+                    if (!ignoreMaxDistance && Math.sqrt(runX * runX + runY * runY) > settings.maxBraceLengthMm + EPS) return null;
+                    if (!linePassesMeshClearance(lowAnchor.pos, anchor.pos, lowAnchor.modelId, settings.braceDiameterMm)) return null;
+                    return { highAnchor: anchor, dx: runX, dy: runY };
+                };
 
-                if (atZ >= lowS.topReferenceZ - 0.1 || atZ + dzGuess >= highS.topReferenceZ - 0.1) return;
-
-                highAnchor = resolveAnchorAtZ(highS, atZ + dzGuess);
-                if (!highAnchor) return;
-
-                const dx = highAnchor.pos.x - lowAnchor.pos.x;
-                const dy = highAnchor.pos.y - lowAnchor.pos.y;
-                const dz = highAnchor.pos.z - lowAnchor.pos.z;
-
-                if (activeGridSettings.enabled && !gridDiagonalPairKeys.has(pairKey(lowS.supportId, highS.supportId))) {
-                    if (!ignoreMaxDistance && !isCardinalDelta(dx, dy, activeGridSettings.spacingMm)) return;
+                let landed: ReturnType<typeof fit> = null;
+                for (const rise of rises) {
+                    landed = fit(rise);
+                    if (landed) break;
                 }
-
-                const horizontalSpan = Math.sqrt(dx * dx + dy * dy);
-                if (!ignoreMaxDistance && horizontalSpan > settings.maxBraceLengthMm + EPS) return;
-
-                if (!linePassesMeshClearance(lowAnchor.pos, highAnchor.pos, lowAnchor.modelId, settings.braceDiameterMm)) return;
+                if (!landed) return;
+                const { highAnchor, dx, dy } = landed;
 
                 const sId = createKnotId(), eId = createKnotId(), bId = createBraceId();
                 generatedKnots[sId] = { id: sId, parentShaftId: lowAnchor.segmentId, t: lowAnchor.t, pos: lowAnchor.pos, diameter: lowAnchor.hostDiameterMm + JOINT_DIAMETER_OFFSET_MM };
