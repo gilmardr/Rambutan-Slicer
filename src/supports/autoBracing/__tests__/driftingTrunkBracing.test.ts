@@ -91,8 +91,22 @@ test('on a lean, the brace takes the target angle against the shaft, not the hor
         // same brace is 45° from the leaning shaft.
         const angle = angleToDeg(start, end, { x: 1, y: 0, z: 1 });
         assert.ok(Math.abs(angle - 45) < 0.5, `brace is ${angle.toFixed(1)}° from the shaft instead of 45°`);
-        assert.ok(end.z > start.z, 'a brace climbs from its low end');
+        // Level is allowed: on a 45° lean, 45° from the shaft is the horizontal.
+        assert.ok(end.z >= start.z - 1e-6, 'a brace never descends from its low end');
     }
+});
+
+test('on a 45° lean the lattice is one horizontal brace and one vertical brace', () => {
+    // 45° from a shaft at 45° is 0° and 90° from the plate: the square lattice
+    // of a vertical forest, sheared along the lean.
+    const result = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 4, 18, 14), createDefaultAutoBracingSettings());
+    const onLean = bracesWhollyOnLean(result.snapshot).map((brace) => {
+        const start = result.snapshot.knots[brace.startKnotId]!.pos;
+        const end = result.snapshot.knots[brace.endKnotId]!.pos;
+        return Math.atan2(Math.abs(end.z - start.z), Math.hypot(end.x - start.x, end.y - start.y)) * 180 / Math.PI;
+    });
+    assert.ok(onLean.some((deg) => deg < 0.5), `no horizontal brace on the lean (angles ${onLean.map((d) => d.toFixed(0)).join(', ')})`);
+    assert.ok(onLean.some((deg) => deg > 89.5), `no vertical brace on the lean (angles ${onLean.map((d) => d.toFixed(0)).join(', ')})`);
 });
 
 test('every neighbour of a leaning shaft is reached, as on vertical trunks', () => {

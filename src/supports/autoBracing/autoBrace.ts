@@ -49,8 +49,6 @@ function maxHorizontalRunFromBraceLen(maxBraceLenMm: number): number {
 const BRACE_RISE_SCAN_STEP_MM = 0.25;
 /** A shaft leaning less than this off vertical is braced as a vertical one. */
 const SHAFT_LEAN_MIN_DEG = 2;
-/** A brace on a lean must climb at least this much: a flat member is not one. */
-const BRACE_MIN_RISE_ON_LEAN_MM = 0.5;
 /** Past the two radii, how far from each joint a crossing stops counting. */
 const BRACE_JOINT_TRIM_MM = 0.3;
 /** An overlap this small grazes a shaft rather than running through it: one
@@ -1509,7 +1507,7 @@ export function buildAutoBracedSnapshot(
                         lowAnchor.pos,
                         leanAxis,
                         Math.sin(Math.atan(slope)),
-                        Math.max(minRiseMm, BRACE_MIN_RISE_ON_LEAN_MM),
+                        minRiseMm,
                         highS.topReferenceZ - atZ,
                     );
                     if (alongShaft !== null) rises.push({ rise: alongShaft, axis: leanAxis });
