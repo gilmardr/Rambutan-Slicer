@@ -197,6 +197,47 @@ visualise. `useTrunkPlacement` clears the snapshot when hover ends.
 - `src/supports/PlacementLogic/smartPlacementSearchUtils.ts` — the angle gates
 - `src/components/scene/SupportPathfindingDebugOverlay.tsx` — the debug view
 
+## Tent routing (lattice presets only)
+
+The lattice presets (Sculpture Lattice, Fine Lattice) ask for a different shape
+through `SmartPlacementV3Context.tent`, set by `autoPlace` from the profile's
+`tent.maxLeanDeg` (30° for both). Every other preset, and manual placement, keep
+the diagonal-and-drop described above.
+
+```
+contact cone ──► one straight leg, leaning up to maxLeanDeg ──► root
+```
+
+Order of the search:
+
+0. **Curtain.** When `tent.curtain` is set (the lean of the nearest tent leg the
+   run already placed, within 6 mm), that lean is tried first, even where the
+   vertical would clear. Neighbours lean together, so the bracing lattices them as
+   one panel instead of a mix of uprights and leaners.
+1. **Straight**, as above.
+2. **Tent leg.** No clear vertical drop: for leans from 2.5° up to the limit in
+   2.5° steps, and the direction fan outward first, the first leg whose segment
+   clears the model and whose root fits wins. The least lean that clears is used.
+3. **Diagonal and drop**, as above, for a contact no leg up to the limit serves.
+
+A tent leg is returned with one route joint on the leg itself, so the builder
+keeps it straight rather than standing a vertical construction post under the
+socket. The grid does not snap a tent leg (`gridIgnored`): a node would bend it.
+
+Why a leaning leg is acceptable here when the section above rules flat legs out:
+the leg is capped at 30° from vertical, it is one straight member from contact to
+plate rather than a strut laid across a gap, and in the lattice presets the
+curtain it belongs to is braced along its whole height at 45° to the shafts (see
+`docs/dev/auto-support-presets.md`), which is what carries the lateral load. A
+part that is wider below than above (a figure on its plinth, a shelf over a
+block) is the case it serves: the arm contacts over the plinth reach the plate
+beside it instead of falling back to bridges on the model.
+
+`scripts/verify-support-geometry.ts --tent` reports what this changes (coverage,
+cavity fallbacks, lean buckets, how far neighbouring legs differ, volume);
+`src/supports/PlacementLogicV3/__tests__/tentRouting.test.ts` and
+`src/supports/__tests__/tentCageGeneration.test.ts` pin it.
+
 ## What was removed, and why it should not come back
 
 The trunk router used to be a chain of engines: a discrete A* over an SDF

@@ -85,6 +85,13 @@ feet, so the exact hole count depends on the scene.
 | Sculpture Lattice | 0.40 mm tip, 0.30 mm penetration | 0.90 mm brace, 9 mm span limit | 0.40 mm thick, 2 mm 12-sided openings, 3 mm pitch |
 | Fine Lattice | 0.35 mm ball, 0.10 mm penetration | 0.80 mm brace, 7 mm span limit | 0.50 mm thick, 2 mm 12-sided openings, 3 mm pitch |
 
+Both lattice profiles route their trunks as tent legs: a trunk with no clear
+vertical drop is one straight leg leaning up to 30° from vertical, and
+neighbouring trunks lean together as a curtain (see "Tent routing" in
+[Support Pathfinding V3](support-pathfinding-v3.md)). Their bracing is one
+continuous lattice: a tier every trunk spacing, so each 45° X starts where the
+one below ends.
+
 In every preset a brace stands at 45° to the trunk it ties: 45° from the plate
 on a vertical trunk, and 45° from the shaft where the trunk leans. On a 45° lean
 that is one level and one upright member. Where no brace at 45° to a leaning
