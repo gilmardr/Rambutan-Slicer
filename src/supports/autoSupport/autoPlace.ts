@@ -83,6 +83,7 @@ import { decideGridPlacement } from '../PlacementLogic/Grid/gridPlacement';
 import { calculateSmoothedNormal } from '../PlacementLogic/PlacementUtils';
 import { isShaftBlocked } from '../PlacementLogic/CollisionAvoidance';
 import { buildAutoBracedSnapshot } from '../autoBracing/autoBrace';
+import { getLatticeProfile } from './latticeProfiles';
 import { pushSupportHistory } from '../history/supportHistory';
 import { SUPPORT_AUTO_PLACE } from '../history/actionTypes';
 import { getModelMesh } from './meshStore';
@@ -945,6 +946,43 @@ export function logAutoPlaceTimings(timings: AutoPlaceTimings | null | undefined
  * This is the same sequence used by manual placement clicks.
  * Returns the decision kind so the orchestrator can tally.
  */
+// ---------------------------------------------------------------------------
+// Tent curtains
+// ---------------------------------------------------------------------------
+
+/** A tent leg this run placed: where it leaves the model and how it leans. */
+type TentLegRecord = { x: number; y: number; direction: { x: number; y: number }; leanDeg: number };
+
+/** Tent legs placed by the current run, for the curtain the next one joins. */
+let tentLegsThisRun: TentLegRecord[] = [];
+
+/** How far a placed tent leg sets the lean of a neighbour: a few anchor spacings. */
+const TENT_CURTAIN_RADIUS_MM = 6;
+
+function nearestTentCurtain(tipPos: Vec3): TentLegRecord | undefined {
+    let best: TentLegRecord | undefined;
+    let bestDistance = TENT_CURTAIN_RADIUS_MM;
+    for (const leg of tentLegsThisRun) {
+        const distance = Math.hypot(leg.x - tipPos.x, leg.y - tipPos.y);
+        if (distance <= bestDistance) {
+            bestDistance = distance;
+            best = leg;
+        }
+    }
+    return best;
+}
+
+function recordTentLeg(route: { basePos: Vec3; socketPos: Vec3 }): void {
+    const dx = route.basePos.x - route.socketPos.x;
+    const dy = route.basePos.y - route.socketPos.y;
+    const run = Math.hypot(dx, dy);
+    const rise = route.socketPos.z - route.basePos.z;
+    if (run < 1e-3 || rise <= 0) return;
+    const leanDeg = Math.atan2(run, rise) * 180 / Math.PI;
+    if (leanDeg < 1) return;
+    tentLegsThisRun.push({ x: route.socketPos.x, y: route.socketPos.y, direction: { x: dx / run, y: dy / run }, leanDeg });
+}
+
 function placeOneCandidate(
     candidate: CandidatePoint,
     draft: SupportState,
@@ -1307,6 +1345,12 @@ function placeOneCandidate(
         _settingsOverride?.sizingPreset,
     );
     const isSmallIsland = (candidate.source !== 'overhang' && (candidate.islandAreaMm2 ?? 0) < 5) || candidate.zHeight < 15;
+    // Lattice presets route trunks as tent legs, each leaning with the nearest
+    // tent leg already placed so neighbours form one curtain.
+    const tentProfile = getLatticeProfile(_settingsOverride?.sizingPreset ?? supportSettings.autoSupport?.sizingPreset)?.tent;
+    const tent = tentProfile
+        ? { maxLeanDeg: tentProfile.maxLeanDeg, curtain: nearestTentCurtain(tipPos) }
+        : undefined;
     const trunkResult = buildTrunkData({
         tipPos,
         tipNormal,
@@ -1316,7 +1360,9 @@ function placeOneCandidate(
         isPreview: false,
         isSmallIsland,
         ignoreGrid,
+        tent,
     });
+    if (tent && !trunkResult.error) recordTentLeg(trunkResult.route);
     // A near-plate type builds different geometry. Its own validation, not an
     // unused out-of-bounds trunk, decides whether that contact can be served.
     const claimedType = trunkResult.error === 'OUT_OF_BOUNDS'
@@ -2812,6 +2858,8 @@ export function computeAutoSupportPlan(
     // ------------------------------------------------------------------
 
     const autoSettings = normalizeAutoSupportSettings(settingsOverride ?? undefined);
+    // A run starts with no curtain: each run's tent legs lean with their own neighbours.
+    tentLegsThisRun = [];
 
     if (!autoSettings.enabled) {
         return null;

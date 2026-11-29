@@ -19,7 +19,7 @@ import { getSettings } from '../../Settings/state';
 import { applySizingOverridesToSettings } from '../../autoSupport/parameterSizing';
 import type { SupportData } from '../../rendering/SupportBuilder';
 import { calculateStandardPlacement, type TrunkPlacementResult } from '../../PlacementLogic/StandardPlacement';
-import { calculateSmartPlacementV3 } from '../../PlacementLogicV3/SmartPlacementV3';
+import { calculateSmartPlacementV3, type TentRouting } from '../../PlacementLogicV3/SmartPlacementV3';
 import type { LimitationCode, WarningCode } from '../../types';
 import type { SnappedTrunkRouteResult, TrunkRouteResult } from './trunkRouteTypes';
 import { gridSnappedXYFromKey } from '../../PlacementLogic/Grid/gridMath';
@@ -156,6 +156,8 @@ export interface TrunkBuildInput {
      * own gates.
      */
     ignoreGrid?: boolean;
+    /** Tent routing for the lattice presets: see `SmartPlacementV3Context.tent`. */
+    tent?: TentRouting;
     /** Per-placement profile used by projection zones; defaults to Support Studio. */
     settingsOverride?: SupportSettings;
 }
@@ -220,7 +222,9 @@ export function buildTrunkData(input: TrunkBuildInput): TrunkBuildResult {
         perfMark('trunk:v3-placement');
         placement = calculateSmartPlacementV3(
             { ...placementInput, mesh, modelId, isPreview },
-            input.ignoreGrid ? { ignoreGrid: true } : undefined,
+            input.ignoreGrid || input.tent
+                ? { ...(input.ignoreGrid ? { ignoreGrid: true } : {}), ...(input.tent ? { tent: input.tent } : {}) }
+                : undefined,
         );
         perfMeasureWithSpike('trunk:v3-placement', 'trunk:v3-placement');
     } else {

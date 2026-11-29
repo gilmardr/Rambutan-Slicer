@@ -115,6 +115,25 @@ const LEANING_CORPUS: CorpusEntry[] = [
             contactVoxels: footprintFromPoints(side < 0 ? patch(-16, -4.5, -3, 3, 0.5, 20) : patch(4.5, 16, -3, 3, 0.5, 20)),
         })) as DetectedIsland[],
     },
+    {
+        name: 'figure-on-plinth',
+        exercises: 'the figure of the reference picture: a plinth a little wider than the body, arms reaching past it 20 mm up, so the arm contacts over the plinth lean out to the plate',
+        geometry: () => mergeGeometries([
+            new THREE.BoxGeometry(24, 16, 2).translate(0, 0, 1), // plinth x -12..12, y -8..8, z 0..2
+            new THREE.BoxGeometry(8, 6, 28).translate(0, 0, 16), // body x -4..4, z 2..30
+            new THREE.BoxGeometry(32, 6, 3).translate(0, 0, 21.5), // arms x -16..16, underside z = 20
+        ])!,
+        islands: () => [-1, 1].map((side) => ({
+            id: `o-arm-${side < 0 ? 'left' : 'right'}`,
+            source: 'overhang',
+            contact: new THREE.Vector3(side * 10, 0, 20),
+            baseZ: 20,
+            areaMm2: 11.5 * 6,
+            overhangAngleDeg: 0,
+            surfaceNormal: { x: 0, y: 0, z: -1 },
+            contactVoxels: footprintFromPoints(side < 0 ? patch(-16, -4.5, -3, 3, 0.5, 20) : patch(4.5, 16, -3, 3, 0.5, 20)),
+        })) as DetectedIsland[],
+    },
 ];
 
 type Member = { ownerId: string; typeId: string; segmentId: string; start: Vec3; end: Vec3; radius: number };
@@ -334,8 +353,11 @@ function check(state: SupportState, mesh: THREE.Mesh) {
         {
             // 45° to the trunk: against the low end shaft, the high end shaft,
             // or their mean (a brace between a vertical and a leaning part).
+            // A shaft leaning under 2° is braced as a vertical one (the bracing's
+            // own threshold), so the plate's normal is one of its axes too.
             const axes = [ma, mb].filter(Boolean).map((m) => axisOf(m!));
             if (axes.length === 2) axes.push({ x: axes[0].x + axes[1].x, y: axes[0].y + axes[1].y, z: axes[0].z + axes[1].z });
+            if ([ma, mb].every((m) => !m || leanDeg(m) < 2)) axes.push({ x: 0, y: 0, z: 1 });
             const deviations = axes.map((axis) => Math.abs(Math.acos(Math.min(1, Math.abs(dot(v, axis)) / (vl * (len(axis) || 1)))) * 180 / Math.PI - 45));
             if (deviations.length > 0 && Math.min(...deviations) > 1) off45++;
         }
