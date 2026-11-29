@@ -17,6 +17,8 @@
  *   ... --only shelf-over-block --preset sculpture-lattice --grid
  */
 
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -309,6 +311,80 @@ function check(state: SupportState, mesh: THREE.Mesh) {
     };
 }
 
+/**
+ * An orthographic three-quarter view of the model (grey, flat-shaded) and its
+ * supports (shafts and braces as lines, braces darker), for looking at a forest
+ * without the app. Painter's order: everything is drawn far to near.
+ */
+function renderSvg(state: SupportState, mesh: THREE.Mesh, title: string, view: { yawDeg: number; pitchDeg: number; slice?: [number, number] } = { yawDeg: -35, pitchDeg: 20 }): string {
+    const yaw = view.yawDeg * Math.PI / 180;
+    const pitch = view.pitchDeg * Math.PI / 180;
+    // Keep only what stands in a y slab, so a side view shows one row of the forest.
+    const inSlice = (...ps: Vec3[]) => !view.slice || ps.some((p) => p.y >= view.slice![0] && p.y <= view.slice![1]);
+    const project = (p: Vec3) => {
+        const x1 = p.x * Math.cos(yaw) - p.y * Math.sin(yaw);
+        const y1 = p.x * Math.sin(yaw) + p.y * Math.cos(yaw);
+        // Screen x, screen y (up), and depth (larger is nearer the viewer).
+        return { sx: x1, sy: p.z * Math.cos(pitch) + y1 * Math.sin(pitch), depth: -y1 * Math.cos(pitch) + p.z * Math.sin(pitch) };
+    };
+    let scale = 1;
+    type Item = { depth: number; svg: (map: (p: { sx: number; sy: number }) => string) => string };
+    const items: Item[] = [];
+    const light = new THREE.Vector3(-0.4, -0.6, 0.7).normalize();
+    const position = (mesh.geometry as THREE.BufferGeometry).getAttribute('position');
+    const index = (mesh.geometry as THREE.BufferGeometry).getIndex();
+    const triangleCount = index ? index.count / 3 : position.count / 3;
+    const vertex = (i: number) => {
+        const k = index ? index.getX(i) : i;
+        return { x: position.getX(k), y: position.getY(k), z: position.getZ(k) };
+    };
+    for (let t = 0; t < triangleCount; t++) {
+        const [a, b, c] = [vertex(3 * t), vertex(3 * t + 1), vertex(3 * t + 2)];
+        const n = new THREE.Vector3().crossVectors(
+            new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z),
+            new THREE.Vector3(c.x - a.x, c.y - a.y, c.z - a.z),
+        ).normalize();
+        const shade = Math.round(120 + 100 * Math.max(0, n.dot(light)));
+        const pa = project(a), pb = project(b), pc = project(c);
+        items.push({
+            // In a side slice the model is a backdrop: drawn first, translucent.
+            depth: view.slice ? -1e9 : (pa.depth + pb.depth + pc.depth) / 3,
+            svg: (map) => `<polygon points="${map(pa)} ${map(pb)} ${map(pc)}" fill="rgb(${shade},${shade},${shade + 8})" fill-opacity="${view.slice ? 0.35 : 1}" stroke="rgb(${shade},${shade},${shade + 8})" stroke-opacity="${view.slice ? 0.35 : 1}" stroke-width="0.3"/>`,
+        });
+    }
+    for (const member of shaftMembers(state)) {
+        if (!inSlice(member.start, member.end)) continue;
+        const pa = project(member.start), pb = project(member.end);
+        const width = member.radius * 2;
+        items.push({ depth: Math.max(pa.depth, pb.depth), svg: (map) => `<line x1="${map(pa).split(',')[0]}" y1="${map(pa).split(',')[1]}" x2="${map(pb).split(',')[0]}" y2="${map(pb).split(',')[1]}" stroke="#e8899a" stroke-width="${Math.max(1, width * scale).toFixed(1)}" stroke-linecap="round"/>` });
+    }
+    for (const brace of Object.values(state.braces)) {
+        const a = state.knots[brace.startKnotId], b = state.knots[brace.endKnotId];
+        if (!a || !b || !inSlice(a.pos, b.pos)) continue;
+        const pa = project(a.pos), pb = project(b.pos);
+        const width = brace.profile?.diameter ?? 0.8;
+        items.push({ depth: Math.max(pa.depth, pb.depth) + 0.01, svg: (map) => `<line x1="${map(pa).split(',')[0]}" y1="${map(pa).split(',')[1]}" x2="${map(pb).split(',')[0]}" y2="${map(pb).split(',')[1]}" stroke="#c9566c" stroke-width="${Math.max(1, width * scale).toFixed(1)}" stroke-linecap="round"/>` });
+    }
+    // Bounds from the projected model and supports.
+    const points: { sx: number; sy: number }[] = [];
+    for (let t = 0; t < triangleCount * 3; t++) points.push(project(vertex(t)));
+    for (const member of shaftMembers(state)) points.push(project(member.start), project(member.end));
+    const minX = Math.min(...points.map((p) => p.sx)), maxX = Math.max(...points.map((p) => p.sx));
+    const minY = Math.min(...points.map((p) => p.sy)), maxY = Math.max(...points.map((p) => p.sy));
+    scale = 900 / Math.max(maxX - minX, maxY - minY);
+    const pad = 30;
+    const width = Math.ceil((maxX - minX) * scale + 2 * pad), height = Math.ceil((maxY - minY) * scale + 2 * pad + 24);
+    const map = (p: { sx: number; sy: number }) => `${((p.sx - minX) * scale + pad).toFixed(1)},${((maxY - p.sy) * scale + pad + 24).toFixed(1)}`;
+    items.sort((x, y) => x.depth - y.depth);
+    return [
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+        `<rect width="100%" height="100%" fill="#14161a"/>`,
+        `<text x="${pad}" y="20" fill="#cfd3da" font-family="sans-serif" font-size="14">${title}</text>`,
+        ...items.map((item) => item.svg(map)),
+        '</svg>',
+    ].join('\n');
+}
+
 async function main() {
     const args = process.argv.slice(2);
     const value = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
@@ -326,6 +402,13 @@ async function main() {
         try {
             const { state, mesh } = runOne(entry, preset, grid);
             const r = check(state, mesh);
+            const svgDir = value('--svg');
+            if (svgDir) {
+                const base = `${entry.name}-${preset}-${grid ? 'grid' : 'free'}`;
+                const label = `${entry.name} · ${preset} · grid ${grid ? 'on' : 'off'}`;
+                writeFileSync(join(svgDir, `${base}.svg`), renderSvg(state, mesh, label));
+                writeFileSync(join(svgDir, `${base}-side.svg`), renderSvg(state, mesh, `${label} · side, y 0–3 mm`, { yawDeg: 0, pitchDeg: 0, slice: [0, 3] }));
+            }
             line = [
                 entry.name.padEnd(18), preset.padEnd(18), (grid ? 'on' : 'off').padEnd(5),
                 String(r.trunks).padEnd(6), String(r.leaningShafts).padEnd(5), String(r.leaningBraced).padEnd(10),
