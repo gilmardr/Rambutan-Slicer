@@ -8,6 +8,28 @@ depois **Linux** e por último **macOS**. O que vale para todas as plataformas
 vem em "Todas as plataformas", depois das três. Uma plataforma sem mudanças
 nesta versão aparece com "Nada específico nesta versão".
 
+## [0.7.12] - 2026-11-29
+
+### Windows
+
+Nada específico nesta versão.
+
+### Linux
+
+Nada específico nesta versão.
+
+### macOS
+
+Nada específico nesta versão.
+
+### Todas as plataformas
+
+- Os presets **Sculpture Lattice** e **Fine Lattice** passam a montar uma gaiola de suportes: onde um ponto não tem descida vertical livre, o tronco vira uma haste reta inclinada até 30° até a plataforma, e os troncos vizinhos se inclinam juntos, formando cortinas.
+- Nas treliças, cada contato regular vira um poste, e cada par de postes é travado por uma treliça contínua em zigue-zague: cada contraventamento começa onde o anterior terminou, sempre a 45° em relação ao tronco. Pontos flutuantes (ilhas pequenas e isoladas) ficam pendurados no poste mais próximo como dedos curtos, no máximo três por poste, dentro do ângulo de ramificação configurado.
+- As treliças ignoram o modo grade, que antes reduzia a estrutura a poucas árvores com pouca travação, e o contraventamento automático avulso usa o preset ativo.
+- Nenhum contraventamento atravessa outra haste e as hastes inclinadas não se cruzam entre si.
+- As treliças usam mais resina que antes: confira o volume de suportes antes de imprimir.
+
 ## [0.7.11] - 2026-11-29
 
 ### Windows
