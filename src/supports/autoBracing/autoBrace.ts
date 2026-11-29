@@ -203,24 +203,6 @@ function segmentAxis(support: SupportSample, segmentId: string): Vec3 | null {
 }
 
 /**
- * The axis a brace between two shafts is measured against when either of them
- * leans at the brace height: the mean of the two segment axes, pointing up.
- * Null when both are vertical, so a vertical forest keeps the plate-relative
- * solve it has always had.
- */
-function shaftLeanAxis(lowS: SupportSample, lowSegmentId: string, highS: SupportSample, highSegmentId: string): Vec3 | null {
-    const a = segmentAxis(lowS, lowSegmentId);
-    const b = segmentAxis(highS, highSegmentId);
-    if (!a || !b) return null;
-    const minLean = Math.sin(SHAFT_LEAN_MIN_DEG * Math.PI / 180);
-    if (Math.hypot(a.x, a.y) < minLean && Math.hypot(b.x, b.y) < minLean) return null;
-    const sum = { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
-    const length = Math.hypot(sum.x, sum.y, sum.z);
-    if (length < EPS) return null;
-    return { x: sum.x / length, y: sum.y / length, z: sum.z / length };
-}
-
-/**
  * The smallest rise dz in [minDz, maxDz] at which the brace from `lowPos` to the
  * high shaft makes the target angle with `axis`: its component along the axis is
  * `sinTarget` of its length (the target being the angle from the plate a brace
@@ -231,14 +213,26 @@ function solveShaftRelativeBraceRise(
     highS: SupportSample,
     atZ: number,
     lowPos: Vec3,
-    axis: Vec3,
+    lowAxis: Vec3,
     sinTarget: number,
     minDz: number,
     maxDz: number,
-): number | null {
-    const excess = (dz: number): number | null => {
+): { rise: number; axis: Vec3 } | null {
+    // The axis is the mean of the two segments the brace would actually join:
+    // the high end can land on a segment of its shaft that leans differently
+    // from the one standing at the low end height.
+    const axisAt = (dz: number): Vec3 | null => {
         const anchor = resolveAnchorAtZ(highS, atZ + dz);
         if (!anchor) return null;
+        const highAxis = segmentAxis(highS, anchor.segmentId) ?? lowAxis;
+        const sum = { x: lowAxis.x + highAxis.x, y: lowAxis.y + highAxis.y, z: lowAxis.z + highAxis.z };
+        const length = Math.hypot(sum.x, sum.y, sum.z);
+        return length < EPS ? null : { x: sum.x / length, y: sum.y / length, z: sum.z / length };
+    };
+    const excess = (dz: number): number | null => {
+        const anchor = resolveAnchorAtZ(highS, atZ + dz);
+        const axis = axisAt(dz);
+        if (!anchor || !axis) return null;
         const bx = anchor.pos.x - lowPos.x;
         const by = anchor.pos.y - lowPos.y;
         const bz = anchor.pos.z - lowPos.z;
@@ -246,10 +240,14 @@ function solveShaftRelativeBraceRise(
         if (length < EPS) return null;
         return (bx * axis.x + by * axis.y + bz * axis.z) / length - sinTarget;
     };
+    const result = (rise: number) => {
+        const axis = axisAt(rise);
+        return axis ? { rise, axis } : null;
+    };
     let below = minDz;
     let belowValue = excess(below);
     if (belowValue === null || maxDz <= minDz) return null;
-    if (Math.abs(belowValue) < 1e-6) return below;
+    if (Math.abs(belowValue) < 1e-6) return result(below);
     for (let dz = minDz + BRACE_RISE_SCAN_STEP_MM; dz < maxDz + BRACE_RISE_SCAN_STEP_MM; dz += BRACE_RISE_SCAN_STEP_MM) {
         const at = Math.min(dz, maxDz);
         const value = excess(at);
@@ -264,7 +262,7 @@ function solveShaftRelativeBraceRise(
                 if (Math.sign(midValue) === aboveSign) above = mid;
                 else below = mid;
             }
-            return (below + above) / 2;
+            return result((below + above) / 2);
         }
         below = at;
         belowValue = value;
@@ -902,7 +900,9 @@ export function buildAutoBracedSnapshot(
         repeatingPattern: 'crossDiagonal',
         lateralTrellisEnabled: true,
     } : inputSettings);
-    const slope = lattice ? Math.tan(lattice.angleDeg * Math.PI / 180) : 1;
+    // A brace always stands at 45° to the trunk it ties, in every preset: rise
+    // equals run against the trunk axis (the plate's normal on a vertical trunk).
+    const slope = 1;
     const activeGridSettings = getSettings().grid;
     const maxRun = maxHorizontalRunFromBraceLen(settings.maxBraceLengthMm);
     // Every declared braceable shaft type -- trunk AND branch. This filtered on
@@ -1528,24 +1528,31 @@ export function buildAutoBracedSnapshot(
                 // Where the shafts lean, the target angle is taken against the
                 // shafts, as it is against a vertical trunk: a brace between two
                 // posts leaning at 45° stands at 45° from them, not from the plate.
-                const leanAxis = shaftLeanAxis(lowS, lowAnchor.segmentId, highS, sameTierAnchor.segmentId);
-                if (leanAxis) {
+                // Lean is involved when the low end sits on a leaning segment or
+                // the high shaft leans anywhere above the low end height.
+                const lowAxis = segmentAxis(lowS, lowAnchor.segmentId);
+                const leanInvolved = Boolean(lowAxis) && (
+                    lowS.segments.some((segment) => segment.segmentId === lowAnchor.segmentId && segmentLeans(segment))
+                    || highS.segments.some((segment) => segmentLeans(segment) && Math.max(segment.start.z, segment.end.z) > atZ)
+                );
+                if (leanInvolved && lowAxis) {
                     const alongShaft = solveShaftRelativeBraceRise(
                         highS,
                         atZ,
                         lowAnchor.pos,
-                        leanAxis,
+                        lowAxis,
                         Math.sin(Math.atan(slope)),
                         minRiseMm,
                         highS.topReferenceZ - atZ,
                     );
-                    if (alongShaft !== null) rises.push({ rise: alongShaft, axis: leanAxis });
+                    if (alongShaft !== null) rises.push(alongShaft);
                 }
-                // The plate-relative rises, unless the caller wants only the brace
-                // at the target angle to the shaft (the lean fill below).
-                if (!shaftRelativeOnly && converged) {
+                // The plate-relative rises serve vertical shafts only: where a
+                // shaft leans, the brace takes 45° to it or is not placed.
+                const plateRelative = !shaftRelativeOnly && !leanInvolved;
+                if (plateRelative && converged) {
                     rises.push({ rise: dzGuess, axis: null });
-                } else if (!shaftRelativeOnly) {
+                } else if (plateRelative) {
                     const solved = solveBraceRise(riseAt, Math.max(minRiseMm, EPS), highS.topReferenceZ - atZ);
                     if (solved !== null) rises.push({ rise: solved, axis: null });
                     if (unsettledButUsable) rises.push({ rise: dzGuess, axis: null });

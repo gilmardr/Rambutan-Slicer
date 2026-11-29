@@ -221,7 +221,7 @@ function check(state: SupportState, mesh: THREE.Mesh) {
     const leaningOwners = new Set(leaning.map((m) => m.ownerId));
     const bracedLeanOwners = new Set<string>();
 
-    let braces = 0, onLean = 0, shallow = 0, throughPost = 0, braceCuts = 0;
+    let braces = 0, onLean = 0, shallow = 0, throughPost = 0, braceCuts = 0, off45 = 0;
     const toShaft: number[] = [], toPlate: number[] = [];
     let worstPlate = 90;
     for (const brace of Object.values(state.braces)) {
@@ -243,6 +243,14 @@ function check(state: SupportState, mesh: THREE.Mesh) {
             toPlate.push(plate);
         }
         worstPlate = Math.min(worstPlate, plate);
+        {
+            // 45° to the trunk: against the low end shaft, the high end shaft,
+            // or their mean (a brace between a vertical and a leaning part).
+            const axes = [ma, mb].filter(Boolean).map((m) => axisOf(m!));
+            if (axes.length === 2) axes.push({ x: axes[0].x + axes[1].x, y: axes[0].y + axes[1].y, z: axes[0].z + axes[1].z });
+            const deviations = axes.map((axis) => Math.abs(Math.acos(Math.min(1, Math.abs(dot(v, axis)) / (vl * (len(axis) || 1)))) * 180 / Math.PI - 45));
+            if (deviations.length > 0 && Math.min(...deviations) > 1) off45++;
+        }
         if (plate < SHALLOW_BRACE_DEG) shallow++;
         const r = (brace.profile?.diameter ?? 0.8) / 2;
         for (const m of members) {
@@ -297,6 +305,7 @@ function check(state: SupportState, mesh: THREE.Mesh) {
         braceCuts,
         shaftCuts,
         coneOverContact,
+        off45,
     };
 }
 
@@ -310,7 +319,7 @@ async function main() {
 
     const original = { log: console.log, info: console.info, warn: console.warn };
     const rows: string[] = [];
-    const header = 'model              preset             grid  trunks lean  lean+brace braces onLean toShaft  toPlate  <30°  minPlate thruPost braceCut shaftCut coneOver';
+    const header = 'model              preset             grid  trunks lean  lean+brace braces onLean toShaft  toPlate  <30°  minPlate thruPost braceCut shaftCut coneOver off45';
     for (const preset of presets) for (const grid of grids) for (const entry of entries) {
         console.log = () => {}; console.info = () => {}; console.warn = () => {};
         let line: string;
@@ -322,7 +331,7 @@ async function main() {
                 String(r.trunks).padEnd(6), String(r.leaningShafts).padEnd(5), String(r.leaningBraced).padEnd(10),
                 String(r.braces).padEnd(6), String(r.onLean).padEnd(6), r.toShaft.padEnd(8), r.toPlate.padEnd(8),
                 String(r.shallow).padEnd(5), (Number.isNaN(r.worstPlate) ? '–' : `${r.worstPlate.toFixed(0)}°`).padEnd(8),
-                String(r.throughPost).padEnd(8), String(r.braceCuts).padEnd(8), String(r.shaftCuts).padEnd(8), String(r.coneOverContact),
+                String(r.throughPost).padEnd(8), String(r.braceCuts).padEnd(8), String(r.shaftCuts).padEnd(8), String(r.coneOverContact).padEnd(8), String(r.off45),
             ].join(' ');
         } catch (error) {
             line = `${entry.name.padEnd(18)} ${preset.padEnd(18)} ${grid ? 'on' : 'off'}   ERROR ${(error as Error).message}`;

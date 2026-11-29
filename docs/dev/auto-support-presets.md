@@ -82,8 +82,13 @@ feet, so the exact hole count depends on the scene.
 
 | Profile | Trunk contact | Bracing | Raft openings |
 | --- | --- | --- | --- |
-| Sculpture Lattice | 0.40 mm tip, 0.30 mm penetration | 45° target, 0.90 mm brace, 9 mm span limit | 0.40 mm thick, 2 mm 12-sided openings, 3 mm pitch |
-| Fine Lattice | 0.35 mm ball, 0.10 mm penetration | 60° target, 0.80 mm brace, 7 mm span limit | 0.50 mm thick, 2 mm 12-sided openings, 3 mm pitch |
+| Sculpture Lattice | 0.40 mm tip, 0.30 mm penetration | 0.90 mm brace, 9 mm span limit | 0.40 mm thick, 2 mm 12-sided openings, 3 mm pitch |
+| Fine Lattice | 0.35 mm ball, 0.10 mm penetration | 0.80 mm brace, 7 mm span limit | 0.50 mm thick, 2 mm 12-sided openings, 3 mm pitch |
+
+In every preset a brace stands at 45° to the trunk it ties: 45° from the plate
+on a vertical trunk, and 45° from the shaft where the trunk leans. On a 45° lean
+that is one level and one upright member. Where no brace at 45° to a leaning
+shaft fits, none is placed.
 
 `light`, `medium`, `heavy` and `interior-pillar`. They display as Filigree,
 Weave, Buttress and Hollow Core. The first three keep the same blocks the Support
