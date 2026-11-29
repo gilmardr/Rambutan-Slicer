@@ -37,6 +37,7 @@ import type { KickstandBuildResult } from '../SupportTypes/Kickstand/types';
 import { generateLateralStabilisers, getSupportTypeDescriptor, parsePrefixedSegmentId, isAutoBraceableShaftType, isLateralStabiliserType, lateralStabiliserTypes, spanKnotHostType, SUPPORT_TYPES, type SupportCollectionKey, type SupportEdge, type SupportTypeDescriptor, type SupportTypeId } from '../supportTypeRegistry';
 import { resolveSegmentEndpoints } from '../SupportPrimitives/Knot/segmentEndpoints';
 import { linePassesMeshClearance } from './meshClearance';
+import { segmentToSegmentDistance } from '../geometry/segmentDistance';
 
 const EPS = 0.000001;
 /** The types auto-bracing samples. Derived, so a ninth type joins by declaring it. */
@@ -96,45 +97,6 @@ function shaftObstacles(samples: readonly SupportSample[]): ShaftObstacle[] {
     }));
 }
 
-/** Shortest distance between segments PQ and RS. */
-function segmentToSegmentDistance(p: Vec3, q: Vec3, r: Vec3, s: Vec3): number {
-    const d1 = { x: q.x - p.x, y: q.y - p.y, z: q.z - p.z };
-    const d2 = { x: s.x - r.x, y: s.y - r.y, z: s.z - r.z };
-    const w = { x: p.x - r.x, y: p.y - r.y, z: p.z - r.z };
-    const a = d1.x * d1.x + d1.y * d1.y + d1.z * d1.z;
-    const e = d2.x * d2.x + d2.y * d2.y + d2.z * d2.z;
-    const f = d2.x * w.x + d2.y * w.y + d2.z * w.z;
-    let sc: number;
-    let tc: number;
-    if (a < EPS && e < EPS) return Math.hypot(w.x, w.y, w.z);
-    if (a < EPS) {
-        sc = 0;
-        tc = THREE.MathUtils.clamp(f / e, 0, 1);
-    } else {
-        const c = d1.x * w.x + d1.y * w.y + d1.z * w.z;
-        if (e < EPS) {
-            tc = 0;
-            sc = THREE.MathUtils.clamp(-c / a, 0, 1);
-        } else {
-            const b = d1.x * d2.x + d1.y * d2.y + d1.z * d2.z;
-            const denom = a * e - b * b;
-            sc = denom > EPS ? THREE.MathUtils.clamp((b * f - c * e) / denom, 0, 1) : 0;
-            tc = (b * sc + f) / e;
-            if (tc < 0) {
-                tc = 0;
-                sc = THREE.MathUtils.clamp(-c / a, 0, 1);
-            } else if (tc > 1) {
-                tc = 1;
-                sc = THREE.MathUtils.clamp((b - c) / a, 0, 1);
-            }
-        }
-    }
-    return Math.hypot(
-        p.x + d1.x * sc - (r.x + d2.x * tc),
-        p.y + d1.y * sc - (r.y + d2.y * tc),
-        p.z + d1.z * sc - (r.z + d2.z * tc),
-    );
-}
 
 /**
  * Whether a brace from `a` to `b` runs through a shaft other than the two it
@@ -912,7 +874,9 @@ export function buildAutoBracedSnapshot(
     // A brace always stands at 45° to the trunk it ties, in every preset: rise
     // equals run against the trunk axis (the plate's normal on a vertical trunk).
     const slope = 1;
-    const activeGridSettings = getSettings().grid;
+    // A lattice preset braces its cage as one lattice, not along grid rows and
+    // columns: its tent legs do not stand on grid nodes.
+    const activeGridSettings = lattice ? { ...getSettings().grid, enabled: false } : getSettings().grid;
     const maxRun = maxHorizontalRunFromBraceLen(settings.maxBraceLengthMm);
     // Every declared braceable shaft type -- trunk AND branch. This filtered on
     // the literal 'trunk', so branch samples were built and then discarded here.
@@ -1831,7 +1795,17 @@ export function buildAutoBracedSnapshot(
 
 export function runAutoBracing(): AutoBraceResult {
     const before = cloneSupportState(getSnapshot());
-    const built = buildAutoBracedSnapshot(before, getSettings().autoBracing);
+    // Bracing on its own (the panel's button, the Magic Prep stage) braces as
+    // the active preset does: a lattice preset's cage is re-braced as its
+    // continuous lattice, not as a default forest.
+    const sizingPreset = getSettings().autoSupport?.sizingPreset;
+    const placement = getLatticeProfile(sizingPreset)
+        ? {
+            sizingPreset,
+            modelIds: [...new Set([...Object.values(before.trunks), ...Object.values(before.branches)].map((s) => s.modelId))],
+        }
+        : undefined;
+    const built = buildAutoBracedSnapshot(before, getSettings().autoBracing, placement);
     if (!built.changed) return built;
 
     setSnapshot(built.snapshot);

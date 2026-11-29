@@ -84,6 +84,8 @@ import { calculateSmoothedNormal } from '../PlacementLogic/PlacementUtils';
 import { isShaftBlocked } from '../PlacementLogic/CollisionAvoidance';
 import { buildAutoBracedSnapshot } from '../autoBracing/autoBrace';
 import { getLatticeProfile } from './latticeProfiles';
+import { segmentToSegmentDistance } from '../geometry/segmentDistance';
+import { resolveSegmentEndpoints } from '../SupportPrimitives/Knot/segmentEndpoints';
 import { pushSupportHistory } from '../history/supportHistory';
 import { SUPPORT_AUTO_PLACE } from '../history/actionTypes';
 import { getModelMesh } from './meshStore';
@@ -972,6 +974,56 @@ function nearestTentCurtain(tipPos: Vec3): TentLegRecord | undefined {
     return best;
 }
 
+/** Room a tent leg keeps beyond touching a shaft that already stands. */
+const TENT_LEG_CLEARANCE_MM = 0.1;
+
+/**
+ * Whether a tent leg of radius `legRadiusMm` from `from` to `to` keeps clear of
+ * every shaft already in `state`: legs leaning different ways can cross, where
+ * a vertical forest could not.
+ */
+function tentLegClearOf(state: SupportState, legRadiusMm: number): (from: Vec3, to: Vec3) => boolean {
+    const shafts: Array<{ start: Vec3; end: Vec3; radiusMm: number; min: Vec3; max: Vec3 }> = [];
+    for (const descriptor of SUPPORT_TYPES) {
+        if (!descriptor.hasSegments) continue;
+        const collection = (state as unknown as Record<string, Record<string, {
+            id: string;
+            segments?: Segment[];
+            rootId?: string;
+        }>>)[descriptor.location.key] ?? {};
+        const knotField = descriptor.edges.find((edge) => edge.to === 'knots' && edge.ownership === 'hostedBy')?.field;
+        for (const entity of Object.values(collection)) {
+            const hostKnotId = knotField ? (entity as Record<string, unknown>)[knotField] : undefined;
+            const hosts = {
+                root: entity.rootId ? state.roots[entity.rootId] : undefined,
+                hostKnot: typeof hostKnotId === 'string' ? state.knots[hostKnotId] : undefined,
+            };
+            (entity.segments ?? []).forEach((segment, index) => {
+                const ends = resolveSegmentEndpoints(entity as never, segment, index, hosts);
+                if (!ends) return;
+                const radiusMm = Math.max(0, segment.diameter ?? 0) / 2;
+                shafts.push({
+                    start: ends.start,
+                    end: ends.end,
+                    radiusMm,
+                    min: { x: Math.min(ends.start.x, ends.end.x), y: Math.min(ends.start.y, ends.end.y), z: Math.min(ends.start.z, ends.end.z) },
+                    max: { x: Math.max(ends.start.x, ends.end.x), y: Math.max(ends.start.y, ends.end.y), z: Math.max(ends.start.z, ends.end.z) },
+                });
+            });
+        }
+    }
+    return (from, to) => {
+        for (const shaft of shafts) {
+            const reach = legRadiusMm + shaft.radiusMm + TENT_LEG_CLEARANCE_MM;
+            if (shaft.max.x < Math.min(from.x, to.x) - reach || shaft.min.x > Math.max(from.x, to.x) + reach
+                || shaft.max.y < Math.min(from.y, to.y) - reach || shaft.min.y > Math.max(from.y, to.y) + reach
+                || shaft.max.z < Math.min(from.z, to.z) - reach || shaft.min.z > Math.max(from.z, to.z) + reach) continue;
+            if (segmentToSegmentDistance(from, to, shaft.start, shaft.end) < reach) return false;
+        }
+        return true;
+    };
+}
+
 function recordTentLeg(route: { basePos: Vec3; socketPos: Vec3 }): void {
     const dx = route.basePos.x - route.socketPos.x;
     const dy = route.basePos.y - route.socketPos.y;
@@ -998,7 +1050,11 @@ function placeOneCandidate(
     ignoreGrid = false,
 ): { kind: PlacementOutcomeKind; draft: SupportState; rejectedReason?: RejectReason; preset?: 'detail' | 'structure' | 'anchor'; entityId?: string; stickCount?: number; fanRefusal?: FanLeafRefusal; mergeRefusal?: 'noHost' | 'rejected'; cavityFanRefusal?: string; gridFallback?: boolean } {
     const supportSettings = getSettings();
-    const gridEnabled = supportSettings.grid?.enabled === true && !ignoreGrid;
+    // A lattice preset builds its own cage: tent legs cannot stand on grid nodes,
+    // and the grid would fan contacts into a few trees and limit the bracing to
+    // its rows and columns. Its runs place as if the grid were off.
+    const tentProfile = getLatticeProfile(_settingsOverride?.sizingPreset ?? supportSettings.autoSupport?.sizingPreset)?.tent;
+    const gridEnabled = supportSettings.grid?.enabled === true && !ignoreGrid && !tentProfile;
     const snapshot = draft;
     let d = draft;
 
@@ -1347,9 +1403,12 @@ function placeOneCandidate(
     const isSmallIsland = (candidate.source !== 'overhang' && (candidate.islandAreaMm2 ?? 0) < 5) || candidate.zHeight < 15;
     // Lattice presets route trunks as tent legs, each leaning with the nearest
     // tent leg already placed so neighbours form one curtain.
-    const tentProfile = getLatticeProfile(_settingsOverride?.sizingPreset ?? supportSettings.autoSupport?.sizingPreset)?.tent;
     const tent = tentProfile
-        ? { maxLeanDeg: tentProfile.maxLeanDeg, curtain: nearestTentCurtain(tipPos) }
+        ? {
+            maxLeanDeg: tentProfile.maxLeanDeg,
+            curtain: nearestTentCurtain(tipPos),
+            legClear: tentLegClearOf(d, (overrides.shaftDiameterMm ?? supportSettings.shaft.diameterMm) / 2),
+        }
         : undefined;
     const trunkResult = buildTrunkData({
         tipPos,
@@ -1359,7 +1418,7 @@ function placeOneCandidate(
         overrides,
         isPreview: false,
         isSmallIsland,
-        ignoreGrid,
+        ignoreGrid: ignoreGrid || Boolean(tentProfile),
         tent,
     });
     if (tent && !trunkResult.error) recordTentLeg(trunkResult.route);

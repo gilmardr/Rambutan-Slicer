@@ -61,7 +61,7 @@ function armIslands(): DetectedIsland[] {
     })) as DetectedIsland[];
 }
 
-function generate(presetId: string): { plan: AutoSupportPlan; mesh: THREE.Mesh } {
+function generate(presetId: string, grid = false): { plan: AutoSupportPlan; mesh: THREE.Mesh } {
     const geometry = figureGeometry();
     geometry.computeVertexNormals();
     accelerateGeometry(geometry);
@@ -72,7 +72,7 @@ function generate(presetId: string): { plan: AutoSupportPlan; mesh: THREE.Mesh }
     initializeBVH();
     const preset = getAutoSupportPreset(presetId)!;
     const appSettings = createDefaultSettings();
-    appSettings.grid.enabled = false;
+    appSettings.grid.enabled = grid;
     appSettings.autoSupport = { ...appSettings.autoSupport, ...preset.settings };
     setSettings(appSettings);
     const mesh = new THREE.Mesh(geometry);
@@ -113,6 +113,21 @@ function cutsMesh(mesh: THREE.Mesh, a: Vec3, b: Vec3, margin: number): boolean {
     dir.normalize();
     const ray = new THREE.Raycaster(start.addScaledVector(dir, margin), dir, 0, length - 2 * margin);
     return ray.intersectObject(mesh, false).length > 0;
+}
+
+/** Shortest distance between segments PQ and RS, sampled finely enough for a test. */
+function segmentDistance(p: Vec3, q: Vec3, r: Vec3, s: Vec3): number {
+    let best = Infinity;
+    const steps = 60;
+    for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const a = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t };
+        for (let k = 0; k <= steps; k++) {
+            const u = k / steps;
+            best = Math.min(best, Math.hypot(a.x - (r.x + (s.x - r.x) * u), a.y - (r.y + (s.y - r.y) * u), a.z - (r.z + (s.z - r.z) * u)));
+        }
+    }
+    return best;
 }
 
 function leanDeg(a: Vec3, b: Vec3): number {
@@ -164,6 +179,37 @@ for (const presetId of ['sculpture-lattice', 'fine-lattice']) {
             const a = state.knots[brace.startKnotId]!.pos;
             const b = state.knots[brace.endKnotId]!.pos;
             assert.ok(!cutsMesh(mesh, a, b, brace.profile.diameter / 2 + 0.3), `brace ${brace.id} cuts the model`);
+        }
+    });
+
+    test(`${presetId}: grid mode does not turn the cage into a few fanned trees`, () => {
+        // The desktop app runs with the grid on by default. A lattice preset's
+        // tent legs cannot stand on grid nodes, and the grid restricts bracing to
+        // its rows and columns, so with the grid on the arms got a few trunks,
+        // many fanned branches and almost no lattice.
+        const free = generate(presetId, false).plan.support;
+        const gridded = generate(presetId, true).plan.support;
+        const count = (state: SupportState) => ({
+            trunks: Object.keys(state.trunks).length,
+            braces: Object.keys(state.braces).length,
+        });
+        const a = count(free), b = count(gridded);
+        assert.ok(b.trunks >= a.trunks * 0.8, `grid on: ${b.trunks} trunks against ${a.trunks} with it off`);
+        assert.ok(b.braces >= a.braces * 0.8, `grid on: ${b.braces} braces against ${a.braces} with it off`);
+    });
+
+    test(`${presetId}: no two trunks run through each other`, () => {
+        for (const grid of [false, true]) {
+            const members = trunkMembers(generate(presetId, grid).plan.support);
+            for (let i = 0; i < members.length; i++) {
+                for (let j = i + 1; j < members.length; j++) {
+                    const m = members[i], n = members[j];
+                    if (m.trunkId === n.trunkId) continue;
+                    const distance = segmentDistance(m.start, m.end, n.start, n.end);
+                    assert.ok(distance >= m.radius + n.radius - 0.05,
+                        `grid ${grid ? 'on' : 'off'}: trunks ${m.trunkId} and ${n.trunkId} pass ${distance.toFixed(2)} mm apart`);
+                }
+            }
         }
     });
 

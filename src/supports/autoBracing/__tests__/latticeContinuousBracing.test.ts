@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildAutoBracedSnapshot } from '../autoBrace';
+import { buildAutoBracedSnapshot, runAutoBracing } from '../autoBrace';
+import { getSettings, updateAutoSupportSettings } from '../../Settings/state';
+import { getSnapshot, setSnapshot } from '../../state';
 import { createDefaultAutoBracingSettings } from '../settings';
 import { createEmptySupportCollections } from '../../supportTypeRegistry';
 import type { SupportState } from '../../types';
@@ -82,6 +84,23 @@ for (const preset of ['sculpture-lattice', 'fine-lattice']) {
         }
     });
 }
+
+test('bracing on its own uses the active lattice preset', () => {
+    // The panel button and the Magic Prep stage call runAutoBracing, which named
+    // no preset and re-braced a lattice cage as a default forest.
+    const previous = getSettings().autoSupport.sizingPreset;
+    updateAutoSupportSettings({ sizingPreset: 'sculpture-lattice' });
+    try {
+        setSnapshot(verticalForest(2.5, 20));
+        runAutoBracing();
+        const byPair = braceHeightsByPair(getSnapshot());
+        assert.ok(byPair.size > 0, 'the forest is braced');
+        const tiers = new Set([...byPair.values()].flat().map((z) => Math.round(z * 10) / 10));
+        assert.ok(tiers.size >= 5, `braces at ${tiers.size} heights: the lattice is continuous, not the 8 mm default`);
+    } finally {
+        updateAutoSupportSettings({ sizingPreset: previous });
+    }
+});
 
 test('the default bracing keeps its configured tier interval', () => {
     const result = buildAutoBracedSnapshot(verticalForest(2.5, 20), createDefaultAutoBracingSettings());

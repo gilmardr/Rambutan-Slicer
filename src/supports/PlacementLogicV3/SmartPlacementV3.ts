@@ -169,6 +169,12 @@ export interface SmartPlacementV3Context {
 export interface TentRouting {
     maxLeanDeg: number;
     curtain?: { direction: { x: number; y: number }; leanDeg: number };
+    /**
+     * Whether a leg from the socket to its root keeps clear of the supports
+     * already standing. A vertical forest cannot cross itself; legs leaning in
+     * different directions can, so the caller that knows the forest says.
+     */
+    legClear?: (from: Vec3, to: Vec3) => boolean;
 }
 
 /** The lean steps the tent search tries, from nearly upright up to the limit. */
@@ -758,6 +764,7 @@ export function calculateSmartPlacementV3(
             if (rootsBlockedAt(xy.x, xy.y)) continue;
             const rootTopTarget: Vec3 = { x: xy.x, y: xy.y, z: rootTopZ };
             if (segmentBlockedBetween(candidate.socketPos, rootTopTarget)) continue;
+            if (tent?.legClear && !tent.legClear(candidate.socketPos, rootTopTarget)) continue;
             // One point on the leg itself, so the builder keeps the leg straight
             // instead of standing a vertical post under the socket.
             const t = 0.65;
@@ -810,6 +817,7 @@ export function calculateSmartPlacementV3(
         if (!coneKeepsContactOnTop(candidate)) continue;
         const columnEnd = { x: candidate.socketPos.x, y: candidate.socketPos.y, z: rootTopZ };
         if (segmentBlockedBetween(candidate.socketPos, columnEnd)) continue;
+        if (tent?.legClear && !tent.legClear(candidate.socketPos, columnEnd)) continue;
         if (rootsBlockedAt(candidate.socketPos.x, candidate.socketPos.y)) continue;
         perfMark('router:base');
         const base = resolveBase({
@@ -1041,6 +1049,12 @@ export function calculateSmartPlacementV3(
             );
         if (!verticalLegOk) {
             refusalReason = 'rejected chain: vertical leg blocked or too shallow';
+            refusalProbes = found.probes;
+            continue;
+        }
+        // In tent mode the forest leans, so the chain must keep clear of it too.
+        if (tent?.legClear && (!tent.legClear(cone.socketPos, jointPos) || !tent.legClear(jointPos, base.rootTopTarget))) {
+            refusalReason = 'rejected chain: crosses a support already standing';
             refusalProbes = found.probes;
             continue;
         }
