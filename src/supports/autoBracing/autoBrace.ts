@@ -51,6 +51,121 @@ const BRACE_RISE_SCAN_STEP_MM = 0.25;
 const SHAFT_LEAN_MIN_DEG = 2;
 /** A brace on a lean must climb at least this much: a flat member is not one. */
 const BRACE_MIN_RISE_ON_LEAN_MM = 0.5;
+/** Past the two radii, how far from each joint a crossing stops counting. */
+const BRACE_JOINT_TRIM_MM = 0.3;
+/** An overlap this small grazes a shaft rather than running through it: one
+ *  pixel at 0.05 mm XY resolution. */
+const BRACE_GRAZE_TOLERANCE_MM = 0.05;
+
+/** One shaft segment a brace must keep clear of, with its plan-and-height box. */
+type ShaftObstacle = {
+    supportId: string;
+    start: Vec3;
+    end: Vec3;
+    radiusMm: number;
+    min: Vec3;
+    max: Vec3;
+};
+
+function shaftObstacles(samples: readonly SupportSample[]): ShaftObstacle[] {
+    return samples.flatMap((sample) => sample.segments.map((segment) => {
+        const radiusMm = Math.max(0, segment.diameterMm ?? 0) / 2;
+        return {
+            supportId: sample.supportId,
+            start: segment.start,
+            end: segment.end,
+            radiusMm,
+            min: {
+                x: Math.min(segment.start.x, segment.end.x) - radiusMm,
+                y: Math.min(segment.start.y, segment.end.y) - radiusMm,
+                z: Math.min(segment.start.z, segment.end.z) - radiusMm,
+            },
+            max: {
+                x: Math.max(segment.start.x, segment.end.x) + radiusMm,
+                y: Math.max(segment.start.y, segment.end.y) + radiusMm,
+                z: Math.max(segment.start.z, segment.end.z) + radiusMm,
+            },
+        };
+    }));
+}
+
+/** Shortest distance between segments PQ and RS. */
+function segmentToSegmentDistance(p: Vec3, q: Vec3, r: Vec3, s: Vec3): number {
+    const d1 = { x: q.x - p.x, y: q.y - p.y, z: q.z - p.z };
+    const d2 = { x: s.x - r.x, y: s.y - r.y, z: s.z - r.z };
+    const w = { x: p.x - r.x, y: p.y - r.y, z: p.z - r.z };
+    const a = d1.x * d1.x + d1.y * d1.y + d1.z * d1.z;
+    const e = d2.x * d2.x + d2.y * d2.y + d2.z * d2.z;
+    const f = d2.x * w.x + d2.y * w.y + d2.z * w.z;
+    let sc: number;
+    let tc: number;
+    if (a < EPS && e < EPS) return Math.hypot(w.x, w.y, w.z);
+    if (a < EPS) {
+        sc = 0;
+        tc = THREE.MathUtils.clamp(f / e, 0, 1);
+    } else {
+        const c = d1.x * w.x + d1.y * w.y + d1.z * w.z;
+        if (e < EPS) {
+            tc = 0;
+            sc = THREE.MathUtils.clamp(-c / a, 0, 1);
+        } else {
+            const b = d1.x * d2.x + d1.y * d2.y + d1.z * d2.z;
+            const denom = a * e - b * b;
+            sc = denom > EPS ? THREE.MathUtils.clamp((b * f - c * e) / denom, 0, 1) : 0;
+            tc = (b * sc + f) / e;
+            if (tc < 0) {
+                tc = 0;
+                sc = THREE.MathUtils.clamp(-c / a, 0, 1);
+            } else if (tc > 1) {
+                tc = 1;
+                sc = THREE.MathUtils.clamp((b - c) / a, 0, 1);
+            }
+        }
+    }
+    return Math.hypot(
+        p.x + d1.x * sc - (r.x + d2.x * tc),
+        p.y + d1.y * sc - (r.y + d2.y * tc),
+        p.z + d1.z * sc - (r.z + d2.z * tc),
+    );
+}
+
+/**
+ * Whether a brace from `a` to `b` runs through a shaft other than the two it
+ * joins: closer than the two radii between axes anywhere along its span. The
+ * span is measured between the joints, since a branch or leaf leaving the same
+ * knot touches the brace end by construction.
+ */
+function braceRunsThroughOtherShaft(
+    a: Vec3,
+    b: Vec3,
+    braceRadiusMm: number,
+    obstacles: readonly ShaftObstacle[],
+    joinedIds: ReadonlySet<string>,
+): boolean {
+    const length = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (length < EPS) return false;
+    const u = { x: (b.x - a.x) / length, y: (b.y - a.y) / length, z: (b.z - a.z) / length };
+    const lo = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), z: Math.min(a.z, b.z) };
+    const hi = { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), z: Math.max(a.z, b.z) };
+    const joined = obstacles.filter((obstacle) => joinedIds.has(obstacle.supportId));
+    for (const obstacle of obstacles) {
+        if (joinedIds.has(obstacle.supportId)) continue;
+        const reach = braceRadiusMm + obstacle.radiusMm;
+        if (obstacle.max.x < lo.x - reach || obstacle.min.x > hi.x + reach
+            || obstacle.max.y < lo.y - reach || obstacle.min.y > hi.y + reach
+            || obstacle.max.z < lo.z - reach || obstacle.min.z > hi.z + reach) continue;
+        // A shaft fused to one the brace joins (closer than their radii and the
+        // trim) is met by the brace end there, not crossed by its span.
+        if (joined.some((own) => segmentToSegmentDistance(own.start, own.end, obstacle.start, obstacle.end)
+            < own.radiusMm + obstacle.radiusMm + BRACE_JOINT_TRIM_MM)) continue;
+        const trim = reach + BRACE_JOINT_TRIM_MM;
+        if (length <= 2 * trim) continue;
+        const p = { x: a.x + u.x * trim, y: a.y + u.y * trim, z: a.z + u.z * trim };
+        const q = { x: b.x - u.x * trim, y: b.y - u.y * trim, z: b.z - u.z * trim };
+        if (segmentToSegmentDistance(p, q, obstacle.start, obstacle.end) < reach - BRACE_GRAZE_TOLERANCE_MM) return true;
+    }
+    return false;
+}
 
 function segmentAxis(support: SupportSample, segmentId: string): Vec3 | null {
     const segment = support.segments.find((s) => s.segmentId === segmentId);
@@ -279,11 +394,14 @@ function collectSegmentExtrema(segments: SegmentSample[]): { topReferenceZ: numb
  * Endpoints now come from the shared walker, and which types take part is
  * declared as `isAutoBraceable`.
  */
-function buildSupportSamples(snapshot: SupportState): SupportSample[] {
+function buildSupportSamples(
+    snapshot: SupportState,
+    include: (descriptor: SupportTypeDescriptor) => boolean = (descriptor) => descriptor.isAutoBraceable,
+): SupportSample[] {
     const supports: SupportSample[] = [];
 
     for (const descriptor of SUPPORT_TYPES) {
-        if (!descriptor.isAutoBraceable) continue;
+        if (!include(descriptor) || !descriptor.hasSegments) continue;
 
         const collection = snapshot[descriptor.location.key as SupportCollectionKey] as unknown as Record<string, {
             id: string;
@@ -1305,6 +1423,14 @@ export function buildAutoBracedSnapshot(
         const modelTrunks = trunkSamples.filter((s) => s.modelId === modelId);
         const maxZ = Math.max(...modelTrunks.map(s => s.topReferenceZ));
         const linkedPairs = new Set<string>();
+        // Every shaft of the model a brace could run through, whatever its type
+        // or bracing group: the stabilisers this run kept or built, and the rest
+        // of the forest as it stands.
+        const obstacles = shaftObstacles([
+            ...buildSupportSamples(snapshot, (descriptor) => !isLateralStabiliserType(descriptor.id)),
+            ...buildStabiliserSamples(stabiliserState),
+        ].filter((sample) => sample.modelId === modelId));
+        const braceRadiusMm = settings.braceDiameterMm / 2;
 
         const ladder: number[] = [settings.initialDistanceMm];
         let curr = settings.initialDistanceMm + settings.patternIntervalMm;
@@ -1396,6 +1522,7 @@ export function buildAutoBracedSnapshot(
                     if (unsettledButUsable) rises.push({ rise: dzGuess, axis: null });
                 }
 
+                const joinedIds = new Set([lowS.supportId, highS.supportId]);
                 // The brace a rise lands, or null when a limit refuses it.
                 // The span and grid limits read the brace across the shafts: its
                 // plan run on vertical trunks, and on a lean the part of it
@@ -1419,6 +1546,7 @@ export function buildAutoBracedSnapshot(
                     }
                     if (!ignoreMaxDistance && Math.sqrt(runX * runX + runY * runY) > settings.maxBraceLengthMm + EPS) return null;
                     if (!linePassesMeshClearance(lowAnchor.pos, anchor.pos, lowAnchor.modelId, settings.braceDiameterMm)) return null;
+                    if (braceRunsThroughOtherShaft(lowAnchor.pos, anchor.pos, braceRadiusMm, obstacles, joinedIds)) return null;
                     return { highAnchor: anchor, dx: runX, dy: runY };
                 };
 
