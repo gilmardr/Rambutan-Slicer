@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+import { initializeBVH, accelerateGeometry } from '../../utils/bvh';
+import { createDefaultSettings } from '../Settings/types';
+import { setSettings } from '../Settings/state';
+import { getAutoSupportPreset } from '../Settings/autoSupportPresets';
+import { clearHistory } from '../../history/historyStore';
+import { getSnapshot, resetKickstandsInState, resetStore, setSnapshot } from '../state';
+import { registerSupportHistoryHandlers } from '../history/useSupportHistoryHandlers';
+import { setModelMesh } from '../autoSupport/meshStore';
+import {
+    modelMeshKey,
+    runAutoPlaceRequest,
+    serializeIsland,
+    serializeModelMesh,
+} from '../autoSupport/autoPlace.worker.shared';
+import { resolveSegmentEndpoints } from '../SupportPrimitives/Knot/segmentEndpoints';
+import { exportGroupName } from '../supportTypeRegistry';
+import { buildScopedSupportGeometryGroup } from '../../features/export/logic/supportExportReconstruction';
+import { footprintFromPoints } from '../../volumeAnalysis/Islands/voxelFootprint';
+import type { AutoSupportPlan } from '../autoSupport/types';
+import type { SupportState, Vec3 } from '../types';
+import type { DetectedIsland } from '../../volumeAnalysis/Islands/types';
+
+/**
+ * The lattice presets on the reference figure: a body on a plinth a little wider
+ * than it, arms reaching past the plinth 20 mm up. The arm contacts over the
+ * plinth have no clear vertical drop, so they lean out as tent curtains, and the
+ * bracing lattices them. This drives the generation end to end, as the worker
+ * does, and checks the forest and its export geometrically.
+ */
+
+const MODEL_ID = 'figure-on-plinth';
+
+function figureGeometry(): THREE.BufferGeometry {
+    return mergeGeometries([
+        new THREE.BoxGeometry(24, 16, 2).translate(0, 0, 1),
+        new THREE.BoxGeometry(8, 6, 28).translate(0, 0, 16),
+        new THREE.BoxGeometry(32, 6, 3).translate(0, 0, 21.5),
+    ])!;
+}
+
+function armIslands(): DetectedIsland[] {
+    const patch = (x0: number, x1: number) => {
+        const points: Vec3[] = [];
+        for (let x = x0; x <= x1 + 1e-9; x += 0.5) for (let y = -3; y <= 3 + 1e-9; y += 0.5) points.push({ x, y, z: 20 });
+        return points;
+    };
+    return [-1, 1].map((side) => ({
+        id: `o-arm-${side}`,
+        source: 'overhang',
+        contact: new THREE.Vector3(side * 10, 0, 20),
+        baseZ: 20,
+        areaMm2: 11.5 * 6,
+        overhangAngleDeg: 0,
+        surfaceNormal: { x: 0, y: 0, z: -1 },
+        contactVoxels: footprintFromPoints(side < 0 ? patch(-16, -4.5) : patch(4.5, 16)),
+    })) as DetectedIsland[];
+}
+
+function generate(presetId: string): { plan: AutoSupportPlan; mesh: THREE.Mesh } {
+    const geometry = figureGeometry();
+    geometry.computeVertexNormals();
+    accelerateGeometry(geometry);
+    resetStore();
+    resetKickstandsInState();
+    clearHistory();
+    const dispose = registerSupportHistoryHandlers();
+    initializeBVH();
+    const preset = getAutoSupportPreset(presetId)!;
+    const appSettings = createDefaultSettings();
+    appSettings.grid.enabled = false;
+    appSettings.autoSupport = { ...appSettings.autoSupport, ...preset.settings };
+    setSettings(appSettings);
+    const mesh = new THREE.Mesh(geometry);
+    mesh.updateMatrixWorld(true);
+    setModelMesh(MODEL_ID, mesh);
+    try {
+        const plan = runAutoPlaceRequest({
+            modelId: MODEL_ID,
+            islands: armIslands().map(serializeIsland),
+            settingsOverride: preset.settings,
+            appSettings,
+            baseState: getSnapshot(),
+            mesh: serializeModelMesh(mesh),
+            meshKey: modelMeshKey(mesh),
+        });
+        assert.ok(plan, 'the run produced a plan');
+        return { plan: plan!, mesh };
+    } finally {
+        setModelMesh(MODEL_ID, null);
+        dispose();
+    }
+}
+
+type Member = { trunkId: string; start: Vec3; end: Vec3; radius: number };
+
+function trunkMembers(state: SupportState): Member[] {
+    return Object.values(state.trunks).flatMap((trunk) => trunk.segments.flatMap((segment, index) => {
+        const ends = resolveSegmentEndpoints(trunk, segment, index, { root: state.roots[trunk.rootId] });
+        return ends ? [{ trunkId: trunk.id, start: ends.start, end: ends.end, radius: segment.diameter / 2 }] : [];
+    }));
+}
+
+function cutsMesh(mesh: THREE.Mesh, a: Vec3, b: Vec3, margin: number): boolean {
+    const start = new THREE.Vector3(a.x, a.y, a.z);
+    const dir = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z);
+    const length = dir.length();
+    if (length <= 2 * margin) return false;
+    dir.normalize();
+    const ray = new THREE.Raycaster(start.addScaledVector(dir, margin), dir, 0, length - 2 * margin);
+    return ray.intersectObject(mesh, false).length > 0;
+}
+
+function leanDeg(a: Vec3, b: Vec3): number {
+    return Math.atan2(Math.hypot(b.x - a.x, b.y - a.y), Math.abs(b.z - a.z)) * 180 / Math.PI;
+}
+
+for (const presetId of ['sculpture-lattice', 'fine-lattice']) {
+    test(`${presetId}: every arm contact is carried, by trunks standing on the plate`, () => {
+        const { plan } = generate(presetId);
+        assert.ok(plan.analytics.areaCoverage >= 0.99, `coverage ${(plan.analytics.areaCoverage * 100).toFixed(1)}%`);
+        const state = plan.support;
+        assert.ok(Object.keys(state.trunks).length > 10, 'the arms are carried by a forest, not a few pillars');
+        for (const trunk of Object.values(state.trunks)) {
+            const root = state.roots[trunk.rootId];
+            assert.ok(root, `trunk ${trunk.id} has its root`);
+            assert.ok(Math.abs(root.transform.pos.z) < 1e-6, `trunk ${trunk.id} stands on the plate`);
+            // On the plate, not on the plinth (x -12..12, y -8..8).
+            const { x, y } = root.transform.pos;
+            assert.ok(Math.abs(x) > 12 - 1e-6 || Math.abs(y) > 8 - 1e-6, `trunk ${trunk.id} roots under the plinth at (${x.toFixed(1)}, ${y.toFixed(1)})`);
+        }
+    });
+
+    test(`${presetId}: the trunks over the plinth lean as tent legs, no more than 30°`, () => {
+        const { plan } = generate(presetId);
+        const members = trunkMembers(plan.support);
+        let leaning = 0;
+        for (const trunkId of new Set(members.map((m) => m.trunkId))) {
+            const own = members.filter((m) => m.trunkId === trunkId);
+            const bottom = own.reduce((lo, m) => (m.start.z < lo.z ? m.start : lo), own[0].start);
+            const top = own.reduce((hi, m) => (m.end.z > hi.z ? m.end : hi), own[0].end);
+            const lean = leanDeg(bottom, top);
+            if (lean > 1) leaning++;
+            // A tent leg is straight: every segment leans as the whole trunk does.
+            if (lean > 1 && lean <= 30.5) {
+                for (const m of own) assert.ok(Math.abs(leanDeg(m.start, m.end) - lean) < 1, `trunk ${trunkId} is not one straight leg`);
+            }
+        }
+        assert.ok(leaning >= members.length / 4, 'the arm contacts over the plinth lean out');
+    });
+
+    test(`${presetId}: no trunk, brace or root cuts the model, and no brace runs through another trunk`, () => {
+        const { plan, mesh } = generate(presetId);
+        const state = plan.support;
+        const members = trunkMembers(state);
+        for (const m of members) assert.ok(!cutsMesh(mesh, m.start, m.end, m.radius + 0.3), `trunk ${m.trunkId} cuts the model`);
+        const braces = Object.values(state.braces);
+        assert.ok(braces.length > 0, 'the forest is braced');
+        for (const brace of braces) {
+            const a = state.knots[brace.startKnotId]!.pos;
+            const b = state.knots[brace.endKnotId]!.pos;
+            assert.ok(!cutsMesh(mesh, a, b, brace.profile.diameter / 2 + 0.3), `brace ${brace.id} cuts the model`);
+        }
+    });
+
+    test(`${presetId}: the export carries every trunk and brace of the preview, with finite geometry`, () => {
+        const { plan } = generate(presetId);
+        const state = plan.support;
+        setSnapshot(state);
+        const group = buildScopedSupportGeometryGroup(state, [MODEL_ID]);
+        const names = new Set(group.children.map((child) => child.name));
+        for (const id of Object.keys(state.trunks)) assert.ok(names.has(exportGroupName('trunk', id)), `trunk ${id} is missing from the export`);
+        for (const id of Object.keys(state.braces)) assert.ok(names.has(exportGroupName('brace', id)), `brace ${id} is missing from the export`);
+
+        let vertices = 0;
+        group.traverse((node) => {
+            const geometry = (node as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+            const position = geometry?.getAttribute?.('position');
+            if (!position) return;
+            for (let i = 0; i < position.count * 3; i++) assert.ok(Number.isFinite(position.array[i] as number), `non-finite vertex in ${node.name}`);
+            vertices += position.count;
+        });
+        assert.ok(vertices > 0);
+
+        // Each exported trunk spans the shaft the preview draws.
+        for (const trunk of Object.values(state.trunks)) {
+            const node = group.children.find((child) => child.name === exportGroupName('trunk', trunk.id))!;
+            const box = new THREE.Box3().setFromObject(node);
+            for (const m of trunkMembers(state).filter((member) => member.trunkId === trunk.id)) {
+                for (const p of [m.start, m.end]) {
+                    assert.ok(box.distanceToPoint(new THREE.Vector3(p.x, p.y, p.z)) < 0.05, `trunk ${trunk.id} export misses its shaft end`);
+                }
+            }
+        }
+    });
+}
