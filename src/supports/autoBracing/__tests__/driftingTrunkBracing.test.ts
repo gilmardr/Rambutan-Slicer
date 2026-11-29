@@ -109,6 +109,26 @@ test('on a 45° lean the lattice is one horizontal brace and one vertical brace'
     assert.ok(onLean.some((deg) => deg > 89.5), `no vertical brace on the lean (angles ${onLean.map((d) => d.toFixed(0)).join(', ')})`);
 });
 
+test('a lean near the top, between the fixed tiers, is braced too', () => {
+    // The router leans a trunk where it leaves the tip: vertical to 12 mm, then
+    // 5.5 mm of 45° lean up to 17.5 mm. The default tiers (2 and 10 mm, every
+    // 8 mm) never land on the lean, so it stayed bare however the angle was solved.
+    const result = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 12, 17.5, 5.5), createDefaultAutoBracingSettings());
+    const onLean = bracesWhollyOnLean(result.snapshot);
+    assert.ok(onLean.length > 0, `no brace on the lean (${result.generatedBraceCount} braces in all)`);
+    const leaningTrunks = new Set(onLean.flatMap((brace) => [
+        result.snapshot.knots[brace.startKnotId]!.parentShaftId,
+        result.snapshot.knots[brace.endKnotId]!.parentShaftId,
+    ]));
+    assert.equal(leaningTrunks.size, GRID_2x3.length, 'every leaning trunk is tied on its lean');
+    for (const brace of onLean) {
+        const start = result.snapshot.knots[brace.startKnotId]!.pos;
+        const end = result.snapshot.knots[brace.endKnotId]!.pos;
+        const angle = angleToDeg(start, end, { x: 1, y: 0, z: 1 });
+        assert.ok(Math.abs(angle - 45) < 0.5, `brace is ${angle.toFixed(1)}° from the shaft instead of 45°`);
+    }
+});
+
 test('every neighbour of a leaning shaft is reached, as on vertical trunks', () => {
     const vertical = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 4, 18, 0), createDefaultAutoBracingSettings());
     const leaning = buildAutoBracedSnapshot(driftingForest(GRID_2x3, 4, 18, 14), createDefaultAutoBracingSettings());

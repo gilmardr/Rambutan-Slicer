@@ -165,6 +165,32 @@ function braceRunsThroughOtherShaft(
     return false;
 }
 
+/** A lean zone shorter than this has no room for a brace. */
+const LEAN_ZONE_MIN_MM = 0.5;
+/** A brace this far below a lean zone already ties the pair at it. */
+const LEAN_ZONE_COVERED_SLACK_MM = 0.25;
+
+function segmentLeans(segment: SegmentSample): boolean {
+    const run = Math.hypot(segment.end.x - segment.start.x, segment.end.y - segment.start.y);
+    const rise = Math.abs(segment.end.z - segment.start.z);
+    return Math.atan2(run, rise) * 180 / Math.PI > SHAFT_LEAN_MIN_DEG;
+}
+
+/**
+ * The heights at which a brace from `low` to `high` would leave a leaning part
+ * of either shaft: from the lowest lean of the two up to where both shafts
+ * still stand. Null when neither leans there.
+ */
+function leanZone(low: SupportSample, high: SupportSample): { lo: number; hi: number } | null {
+    const leanBottoms = [...low.segments, ...high.segments]
+        .filter(segmentLeans)
+        .map((segment) => Math.min(segment.start.z, segment.end.z));
+    if (leanBottoms.length === 0) return null;
+    const lo = Math.max(Math.min(...leanBottoms), low.bottomReferenceZ + 0.1, high.bottomReferenceZ + 0.1);
+    const hi = Math.min(low.topReferenceZ, high.topReferenceZ) - 0.1;
+    return hi - lo >= LEAN_ZONE_MIN_MM ? { lo, hi } : null;
+}
+
 function segmentAxis(support: SupportSample, segmentId: string): Vec3 | null {
     const segment = support.segments.find((s) => s.segmentId === segmentId);
     if (!segment) return null;
@@ -1429,6 +1455,8 @@ export function buildAutoBracedSnapshot(
             ...buildStabiliserSamples(stabiliserState),
         ].filter((sample) => sample.modelId === modelId));
         const braceRadiusMm = settings.braceDiameterMm / 2;
+        /** Low-end heights of the braces placed so far, per `low>high` pair. */
+        const braceLowZsByOrientedPair = new Map<string, number[]>();
 
         const ladder: number[] = [settings.initialDistanceMm];
         let curr = settings.initialDistanceMm + settings.patternIntervalMm;
@@ -1440,6 +1468,7 @@ export function buildAutoBracedSnapshot(
                 section: 'initial' | 'repeating',
                 atZ: number,
                 minRiseMm = 0,
+                shaftRelativeOnly = false,
             ) => {
                 const distanceOverride = pairDistanceOverrides.get(pairKey(lowS.supportId, highS.supportId));
                 const ignoreMaxDistance = Boolean(distanceOverride?.ignoreMaxDistance);
@@ -1512,9 +1541,11 @@ export function buildAutoBracedSnapshot(
                     );
                     if (alongShaft !== null) rises.push({ rise: alongShaft, axis: leanAxis });
                 }
-                if (converged) {
+                // The plate-relative rises, unless the caller wants only the brace
+                // at the target angle to the shaft (the lean fill below).
+                if (!shaftRelativeOnly && converged) {
                     rises.push({ rise: dzGuess, axis: null });
-                } else {
+                } else if (!shaftRelativeOnly) {
                     const solved = solveBraceRise(riseAt, Math.max(minRiseMm, EPS), highS.topReferenceZ - atZ);
                     if (solved !== null) rises.push({ rise: solved, axis: null });
                     if (unsettledButUsable) rises.push({ rise: dzGuess, axis: null });
@@ -1561,6 +1592,10 @@ export function buildAutoBracedSnapshot(
                 generatedKnots[eId] = { id: eId, parentShaftId: highAnchor.segmentId, t: highAnchor.t, pos: highAnchor.pos, diameter: highAnchor.hostDiameterMm + JOINT_DIAMETER_OFFSET_MM };
                 generatedBraces[bId] = { id: bId, modelId: lowAnchor.modelId, startKnotId: sId, endKnotId: eId, profile: braceProfile, debugSection: section, generatedBy: 'autoBracing' };
                 if (lattice) linkedPairs.add(pairKey(lowS.supportId, highS.supportId));
+                const orientedKey = `${lowS.supportId}>${highS.supportId}`;
+                const lowZs = braceLowZsByOrientedPair.get(orientedKey) ?? [];
+                lowZs.push(lowAnchor.pos.z);
+                braceLowZsByOrientedPair.set(orientedKey, lowZs);
 
                 // Only trunk↔trunk braces count toward the two-axis stability
                 // contract — braces to kickstands are the kickstand's own bracing.
@@ -1641,6 +1676,27 @@ export function buildAutoBracedSnapshot(
                         if (linkedPairs.has(key)) break;
                     }
                     if (linkedPairs.has(key)) break;
+                }
+            }
+        }
+
+        // The router leans a trunk where it leaves the tip, so the lean sits at
+        // the top of the shaft, above the last tier the fixed ladder reached:
+        // with the default 2 mm start and 8 mm interval, a lean from 12 to
+        // 17 mm is never touched. Each pair whose lean no brace reached gets one
+        // try inside it, in each direction, which on a 45° lean is the level and
+        // the upright member of the sheared lattice.
+        for (const { a, b } of pairs) {
+            if (!isAutoBraceableShaftType(a.supportKind) || !isAutoBraceableShaftType(b.supportKind)) continue;
+            for (const [low, high] of [[a, b], [b, a]]) {
+                const zone = leanZone(low, high);
+                if (!zone) continue;
+                const orientedKey = `${low.supportId}>${high.supportId}`;
+                const braced = () => (braceLowZsByOrientedPair.get(orientedKey) ?? []).some((z) => z >= zone.lo - LEAN_ZONE_COVERED_SLACK_MM);
+                if (braced()) continue;
+                for (const fraction of [0.5, 0.25, 0.1, 0.01]) {
+                    place(low, high, 'repeating', zone.lo + (zone.hi - zone.lo) * fraction, 0, true);
+                    if (braced()) break;
                 }
             }
         }
