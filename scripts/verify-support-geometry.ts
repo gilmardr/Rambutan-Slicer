@@ -44,6 +44,7 @@ import { footprintFromPoints } from '../src/volumeAnalysis/Islands/voxelFootprin
 import { disposeEventLoopChannel } from '../src/utils/yieldToEventLoop';
 import type { ContactCone } from '../src/supports/SupportPrimitives/ContactCone/types';
 import type { Segment, SupportState, Vec3 } from '../src/supports/types';
+import type { AutoSupportPlan } from '../src/supports/autoSupport/types';
 import type { DetectedIsland } from '../src/volumeAnalysis/Islands/types';
 import { SYNTHETIC_CORPUS, type CorpusEntry } from './bench-auto-support-corpus';
 
@@ -94,6 +95,25 @@ const LEANING_CORPUS: CorpusEntry[] = [
             surfaceNormal: { x: 0, y: 0, z: -1 },
             contactVoxels: footprintFromPoints(patch(-12, 12, -8, 8, 0.5, 18)),
         }] as DetectedIsland[],
+    },
+    {
+        name: 'figure-with-arms',
+        exercises: 'a figure on a wide base: arms out to the sides 20 mm up, over a base plate wider than the arms, so no arm contact has a clear vertical drop (the reference case for tent routing)',
+        geometry: () => mergeGeometries([
+            new THREE.BoxGeometry(40, 30, 2).translate(0, 0, 1), // base x -20..20, y -15..15, z 0..2
+            new THREE.BoxGeometry(8, 6, 28).translate(0, 0, 16), // body x -4..4, z 2..30
+            new THREE.BoxGeometry(32, 6, 3).translate(0, 0, 21.5), // arms x -16..16, underside z = 20
+        ])!,
+        islands: () => [-1, 1].map((side) => ({
+            id: `o-arm-${side < 0 ? 'left' : 'right'}`,
+            source: 'overhang',
+            contact: new THREE.Vector3(side * 10, 0, 20),
+            baseZ: 20,
+            areaMm2: 11.5 * 6,
+            overhangAngleDeg: 0,
+            surfaceNormal: { x: 0, y: 0, z: -1 },
+            contactVoxels: footprintFromPoints(side < 0 ? patch(-16, -4.5, -3, 3, 0.5, 20) : patch(4.5, 16, -3, 3, 0.5, 20)),
+        })) as DetectedIsland[],
     },
 ];
 
@@ -207,11 +227,77 @@ function runOne(entry: CorpusEntry, presetId: string, grid: boolean) {
         };
         const plan = runAutoPlaceRequest(payload);
         if (!plan) throw new Error(`no plan for ${entry.name}`);
-        return { state: plan.support, mesh };
+        return { state: plan.support, mesh, plan };
     } finally {
         setModelMesh(entry.name, null);
         dispose();
     }
+}
+
+/**
+ * What tent routing is meant to move: contacts that got no plate support, the
+ * members that stand on the model instead of the plate, how far the trunks lean
+ * end to end, whether leaning neighbours lean the same way, and the material.
+ */
+function tentMetrics(plan: AutoSupportPlan, state: SupportState) {
+    const members = shaftMembers(state);
+    const countOf = (typeId: string) => Object.keys((state as unknown as Record<string, Record<string, unknown>>)[
+        SUPPORT_TYPES.find((d) => d.id === typeId)?.location.key ?? ''] ?? {}).length;
+    const rejected = Object.values(plan.analytics.rejectionReasons).reduce((sum, n) => sum + (n ?? 0), 0);
+    const cavityFallbacks = plan.analytics.placement?.cavityFallbacks.length ?? 0;
+
+    // End-to-end lean of each trunk: from its lowest point to its highest.
+    const trunks = new Map<string, Member[]>();
+    for (const m of members) if (m.typeId === 'trunk') trunks.set(m.ownerId, [...(trunks.get(m.ownerId) ?? []), m]);
+    const leans: { lean: number; base: Vec3; azimuth: number }[] = [];
+    for (const list of trunks.values()) {
+        const points = list.flatMap((m) => [m.start, m.end]);
+        const base = points.reduce((lo, p) => (p.z < lo.z ? p : lo));
+        const top = points.reduce((hi, p) => (p.z > hi.z ? p : hi));
+        const run = Math.hypot(top.x - base.x, top.y - base.y);
+        leans.push({ lean: Math.atan2(run, top.z - base.z) * 180 / Math.PI, base, azimuth: Math.atan2(top.y - base.y, top.x - base.x) });
+    }
+    const bucket = (lo: number, hi: number) => leans.filter((l) => l.lean >= lo && l.lean < hi).length;
+
+    // Parallel curtains: each leaning trunk against its nearest leaning neighbour.
+    const leaning = leans.filter((l) => l.lean > 5);
+    const azimuthGaps: number[] = [];
+    for (const l of leaning) {
+        let nearest: typeof l | null = null;
+        let best = Infinity;
+        for (const o of leaning) {
+            if (o === l) continue;
+            const d = Math.hypot(o.base.x - l.base.x, o.base.y - l.base.y);
+            if (d < best) { best = d; nearest = o; }
+        }
+        if (!nearest) continue;
+        const diff = Math.abs(((nearest.azimuth - l.azimuth) * 180 / Math.PI + 540) % 360 - 180);
+        azimuthGaps.push(diff + Math.abs(nearest.lean - l.lean));
+    }
+    azimuthGaps.sort((a, b) => a - b);
+    const median = azimuthGaps.length ? azimuthGaps[Math.floor(azimuthGaps.length / 2)] : NaN;
+
+    let volume = 0;
+    for (const m of members) volume += Math.PI * m.radius * m.radius * len(sub(m.end, m.start));
+    for (const brace of Object.values(state.braces)) {
+        const a = state.knots[brace.startKnotId], b = state.knots[brace.endKnotId];
+        if (!a || !b) continue;
+        const r = (brace.profile?.diameter ?? 0.8) / 2;
+        volume += Math.PI * r * r * len(sub(b.pos, a.pos));
+    }
+
+    return {
+        coverage: plan.analytics.areaCoverage * 100,
+        rejected,
+        cavityFallbacks,
+        trunks: countOf('trunk'),
+        twigs: countOf('twig'),
+        sticks: countOf('stick'),
+        stumps: countOf('stump'),
+        lean0: bucket(0, 2), lean10: bucket(2, 10), lean30: bucket(10, 30.5), leanOver: bucket(30.5, 91),
+        neighbourMismatchDeg: median,
+        volume,
+    };
 }
 
 function check(state: SupportState, mesh: THREE.Mesh) {
@@ -395,13 +481,25 @@ async function main() {
 
     const original = { log: console.log, info: console.info, warn: console.warn };
     const rows: string[] = [];
+    const tentRows: string[] = [];
     const header = 'model              preset             grid  trunks lean  lean+brace braces onLean toShaft  toPlate  <30°  minPlate thruPost braceCut shaftCut coneOver off45';
     for (const preset of presets) for (const grid of grids) for (const entry of entries) {
         console.log = () => {}; console.info = () => {}; console.warn = () => {};
         let line: string;
         try {
-            const { state, mesh } = runOne(entry, preset, grid);
+            const { state, mesh, plan } = runOne(entry, preset, grid);
             const r = check(state, mesh);
+            if (args.includes('--tent')) {
+                const t = tentMetrics(plan, state);
+                tentRows.push([
+                    entry.name.padEnd(18), preset.padEnd(18), (grid ? 'on' : 'off').padEnd(5),
+                    t.coverage.toFixed(1).padEnd(6), String(t.rejected).padEnd(5), String(t.cavityFallbacks).padEnd(6),
+                    String(t.trunks).padEnd(6), String(t.twigs).padEnd(5), String(t.sticks).padEnd(6), String(t.stumps).padEnd(6),
+                    `${t.lean0}/${t.lean10}/${t.lean30}/${t.leanOver}`.padEnd(16),
+                    (Number.isNaN(t.neighbourMismatchDeg) ? '–' : `${t.neighbourMismatchDeg.toFixed(0)}°`).padEnd(9),
+                    t.volume.toFixed(0),
+                ].join(' '));
+            }
             const svgDir = value('--svg');
             if (svgDir) {
                 const base = `${entry.name}-${preset}-${grid ? 'grid' : 'free'}`;
@@ -427,6 +525,12 @@ async function main() {
     console.log(header);
     console.log('-'.repeat(header.length));
     for (const row of rows) console.log(row);
+    if (tentRows.length > 0) {
+        const tentHeader = 'model              preset             grid  cover% rej   cavity trunks twigs sticks stumps lean 0/≤10/≤30/>30 neighbour volume';
+        console.log(`\n${tentHeader}`);
+        console.log('-'.repeat(tentHeader.length));
+        for (const row of tentRows) console.log(row);
+    }
     disposeEventLoopChannel();
 }
 
