@@ -85,10 +85,32 @@ feet, so the exact hole count depends on the scene.
 | Sculpture Lattice | 0.40 mm tip, 0.30 mm penetration | 0.90 mm brace, 9 mm span limit | 0.40 mm thick, 2 mm 12-sided openings, 3 mm pitch |
 | Fine Lattice | 0.35 mm ball, 0.10 mm penetration | 0.80 mm brace, 7 mm span limit | 0.50 mm thick, 2 mm 12-sided openings, 3 mm pitch |
 
-Both lattice profiles grow vertical posts. Where a column would hit the model
-or another shaft, the upper part turns toward the contact. Braces zigzag between
-neighbouring shafts from the upright section into the bend. Nearby contacts
-share short leaves up to the attachment limit configured for the preset. [Support Pathfinding V3](support-pathfinding-v3.md#lattice-routing)
+Both lattice profiles grow vertical posts from the plate. Where a contact's
+vertical drop would hit the model or another shaft, the post rises vertically
+beside the obstacle and bends just past its edge, so the 45° upper member runs
+over the obstacle to the contact; the column and the upper member are both
+checked against the model and the shafts already placed. Braces zigzag between neighbouring shafts along the upright section and
+continue along the inclined part wherever a brace at 45° to the shaft fits. See
+[Support Pathfinding V3](support-pathfinding-v3.md#lattice-routing).
+
+Posts are the stabilisation anchors plus the density-grid contacts that are at
+least half a brace span apart (4.5 mm for Sculpture Lattice, 3.5 mm for Fine
+Lattice). The remaining contacts, including floating points, are placed after
+the posts and offered to them as short tip branches (leaves of at most 6 mm,
+joining the post no lower than 6 mm below its top). The number of attachments a
+post may carry is the preset's `maxAttachmentsPerTrunk` (default 12); there is
+no fixed limit of three. Once a post carries three attachments it accepts only
+grid contacts within the profile's anchor spacing of its tip (2.5 mm / 2 mm), so
+wider spans stay on their own braced posts. A contact no post can take stands
+its own post.
+
+A lattice post with no braced neighbour whose lateral travel is at least
+`latticeRailMinRunMm` (5 mm, `autoBracing/settings.ts`) can receive one extra
+rooted rail beside it, joining it near the tip and braced to it below and above
+the bend, when the space beside it is clear (`kickstandStabiliser.ts`).
+`src/supports/autoBracing/__tests__/latticeTrussChain.test.ts` and
+`src/supports/PlacementLogicV3/__tests__/tentRouting.test.ts` pin this geometry;
+none of it has been validated by print tests.
 
 In every preset a brace stands at 45° to the trunk it ties: 45° from the plate
 on a vertical trunk, and 45° from the shaft where the trunk leans. On a 45° lean

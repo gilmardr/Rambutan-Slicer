@@ -8,6 +8,32 @@ depois **Linux** e por último **macOS**. O que vale para todas as plataformas
 vem em "Todas as plataformas", depois das três. Uma plataforma sem mudanças
 nesta versão aparece com "Nada específico nesta versão".
 
+## [0.7.13] - 2026-11-29
+
+### Windows
+
+Nada específico nesta versão.
+
+### Linux
+
+Nada específico nesta versão.
+
+### macOS
+
+Nada específico nesta versão.
+
+### Todas as plataformas
+
+Correções nos suportes treliçados dos presets **Sculpture Lattice** e **Fine Lattice** em relação à 0.7.12:
+
+- Os postes sobem na vertical a partir da plataforma. A haste reta inclinada até 30° da peça até a plataforma, com troncos vizinhos inclinados juntos em cortina, deixou de existir.
+- Quando a descida vertical de um ponto bate na peça ou em outra haste, o poste sobe na vertical por fora do obstáculo e dobra logo além da borda dele, seguindo a 45° até o ponto com a parte inclinada passando por cima do obstáculo. As duas partes são conferidas contra a peça e contra as hastes já colocadas.
+- O contraventamento entre postes vizinhos acompanha a dobra: segue em zigue-zague no trecho vertical e continua na parte inclinada, sempre a 45° em relação à haste, nos trechos em que um contraventamento cabe.
+- Um braço lateral longo e isolado, sem vizinho para travar, pode ganhar uma haste auxiliar com pé próprio na plataforma, que se une a ele perto da ponta e é travada a ele por contraventamento abaixo e acima da dobra, quando há espaço livre ao lado.
+- Pontos próximos entre si podem compartilhar ramificações curtas na ponta de um poste. O limite de ligações por poste segue a opção **Branches per Column** do preset (padrão 12), e não mais um máximo fixo de três. Depois da terceira ligação, um poste só recebe pontos da grade que estejam bem perto da sua ponta; os mais afastados ganham poste próprio.
+- O modo grade continua desligado nas treliças e o contraventamento automático avulso continua usando o preset ativo.
+- Os testes automáticos conferem a geometria gerada (postes, dobras, contraventamentos e ramificações); a resistência da estrutura não foi comprovada por impressões de teste. Confira a revisão de impressão e o volume de suportes antes de imprimir.
+
 ## [0.7.12] - 2026-11-29
 
 ### Windows
@@ -23,6 +49,8 @@ Nada específico nesta versão.
 Nada específico nesta versão.
 
 ### Todas as plataformas
+
+> A geometria descrita nos dois primeiros itens (hastes inclinadas até 30° em cortina e no máximo três dedos por poste) foi substituída na 0.7.13 e não descreve mais o comportamento atual.
 
 - Os presets **Sculpture Lattice** e **Fine Lattice** passam a montar uma gaiola de suportes: onde um ponto não tem descida vertical livre, o tronco vira uma haste reta inclinada até 30° até a plataforma, e os troncos vizinhos se inclinam juntos, formando cortinas.
 - Nas treliças, cada contato regular vira um poste, e cada par de postes é travado por uma treliça contínua em zigue-zague: cada contraventamento começa onde o anterior terminou, sempre a 45° em relação ao tronco. Pontos flutuantes (ilhas pequenas e isoladas) ficam pendurados no poste mais próximo como dedos curtos, no máximo três por poste, dentro do ângulo de ramificação configurado.
