@@ -8,6 +8,29 @@ depois **Linux** e por último **macOS**. O que vale para todas as plataformas
 vem em "Todas as plataformas", depois das três. Uma plataforma sem mudanças
 nesta versão aparece com "Nada específico nesta versão".
 
+## [0.7.14] - 2026-11-30
+
+### Windows
+
+Nada específico nesta versão.
+
+### Linux
+
+Nada específico nesta versão.
+
+### macOS
+
+Nada específico nesta versão.
+
+### Todas as plataformas
+
+Interface mais legível em telas grandes e trilhos laterais redesenhados:
+
+- A escala automática da interface passa a acompanhar o tamanho da tela: parte do tamanho de referência em 1080p e cresce até 135% em 4K, em vez de encolher abaixo de 1440p. A conta usa o lado menor da tela, então monitores ultrawide continuam compactos. A opção de escala nas configurações continua multiplicando esse valor.
+- O trilho do fluxo de trabalho (Preparar, Suportes, Exportar, Impressão) ficou mais largo, com ícones e nomes em tamanho maior, um ícone novo para Suportes e uma barra de destaque na etapa atual. O selo com o número da etapa e o título "Workflow" saíram.
+- Os botões do trilho de ferramentas ficaram mais largos, com ícones mais escuros quando inativos e dicas maiores. Os dois trilhos mostram um contorno visível ao navegar pelo teclado.
+- Em telas com menos de 760 px de altura, os dois trilhos ficam mais compactos.
+
 ## [0.7.13] - 2026-11-29
 
 ### Windows
