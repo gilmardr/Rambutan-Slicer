@@ -60,10 +60,7 @@
 
   --topbar-height: 52px;
 
-  /* The base UI density is fixed and DPI-aware (CSS px are physical-size
-     constant in the webview). A screen-size factor + user UI scale are applied
-     via native webview zoom (see useUiScale) so the UI is slightly more compact
-     on smaller monitors instead of crowded. */
+  /* Native webview zoom applies the screen size and saved interface scale. */
 }
 
 :root[data-theme='dark'] {
@@ -155,6 +152,96 @@ body {
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   font-size: var(--font-size-md);
   line-height: var(--line-height-normal);
+}
+
+.editor-rail-button:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: -3px;
+}
+
+.workflow-step {
+  position: relative;
+  display: flex;
+  min-height: 68px;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 7px 5px;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  transition: background-color 150ms, border-color 150ms;
+}
+
+.workflow-step:enabled:hover:not([aria-current='step']) {
+  border-color: var(--border-strong);
+  background: var(--surface-1);
+}
+
+.workflow-step[aria-current='step'] {
+  border-color: color-mix(in srgb, var(--topbar-accent), var(--border-strong) 45%);
+  background: color-mix(in srgb, var(--topbar-accent) 14%, var(--surface-1));
+}
+
+.workflow-step[aria-current='step']::before {
+  position: absolute;
+  inset-block: 25%;
+  left: 0;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent-hover);
+  content: '';
+}
+
+.workflow-step:disabled {
+  cursor: not-allowed;
+  color: var(--text-muted);
+}
+
+.workflow-step-icon > svg {
+  width: 23px;
+  height: 23px;
+}
+
+.workflow-step[aria-current='step'] .workflow-step-icon {
+  color: var(--accent-hover);
+}
+
+.editor-tool-tile {
+  height: 56px;
+}
+
+.editor-tool-icon {
+  width: 29px;
+  height: 29px;
+}
+
+@media (max-height: 760px) {
+  .workflow-step {
+    min-height: 55px;
+    gap: 3px;
+    padding-block: 4px;
+  }
+
+  .workflow-step-icon > svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .editor-tool-tile {
+    height: 46px;
+  }
+
+  .editor-tool-icon {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 .ui-topbar {

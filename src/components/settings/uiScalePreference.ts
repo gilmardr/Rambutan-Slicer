@@ -1,6 +1,5 @@
-// User-adjustable UI scale, applied via native webview zoom (Webview::setZoom).
-// The base UI is a fixed reference density; this lets users magnify or compact
-// the whole interface. Default 1 (100%) = the DPI-correct reference size.
+// User multiplier for the automatic screen scale, applied via native webview zoom.
+// The default 1 (100%) uses the automatic scale by itself.
 
 // The scale is any factor within [MIN_UI_SCALE, MAX_UI_SCALE]; UI_SCALE_PRESETS
 // are the quick-picks offered in the settings dropdown, and a "Custom" option

@@ -7,9 +7,9 @@ import { msg } from '@lingui/core/macro';
 import { Lock } from 'lucide-react';
 import type { SupportMode } from '@/supports/types';
 
-export const WORKFLOW_RAIL_LEFT_PX = 8;
-export const WORKFLOW_RAIL_WIDTH_PX = 64;
-export const WORKFLOW_RAIL_RESERVED_WIDTH_PX = 80;
+const WORKFLOW_RAIL_LEFT_PX = 8;
+const WORKFLOW_RAIL_WIDTH_PX = 84;
+export const WORKFLOW_RAIL_RESERVED_WIDTH_PX = WORKFLOW_RAIL_WIDTH_PX + WORKFLOW_RAIL_LEFT_PX * 2;
 
 export type WorkflowNavigationStep = {
   mode: SupportMode;
@@ -42,7 +42,7 @@ export function WorkflowNavigationRail({
   return createPortal(
     <div
       aria-label={_(msg`Print workflow`)}
-      className="fixed bottom-2 top-[var(--topbar-height)] z-[45] flex flex-col items-center overflow-y-auto overflow-x-hidden rounded-xl border px-1.5 pb-2 pt-2 shadow-lg backdrop-blur-md custom-scrollbar"
+      className="fixed bottom-2 top-[var(--topbar-height)] z-[45] flex flex-col items-center overflow-y-auto overflow-x-hidden rounded-xl border p-1.5 shadow-lg backdrop-blur-md custom-scrollbar"
       style={{
         left: WORKFLOW_RAIL_LEFT_PX,
         width: WORKFLOW_RAIL_WIDTH_PX,
@@ -54,14 +54,7 @@ export function WorkflowNavigationRail({
       role="toolbar"
       aria-orientation="vertical"
     >
-      <div className="mb-2 flex w-full items-center justify-center gap-1.5 px-1 pt-0.5">
-        <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)' }} aria-hidden="true" />
-        <span className="text-[8px] font-bold uppercase tracking-[0.13em]" style={{ color: 'var(--text-muted)' }}>
-          {_(msg`Workflow`)}
-        </span>
-      </div>
-
-      <div className="flex w-full flex-col gap-1.5">
+      <div className="flex w-full shrink-0 flex-col gap-1">
         {steps.map((item) => {
           const active = activeMode === item.mode;
           const disabled = item.locked || isDisabled;
@@ -82,52 +75,18 @@ export function WorkflowNavigationRail({
                     ? _(msg`Run slicing in Export to unlock Printing preview`)
                     : _(msg`Load a model in Prepare to unlock Support and Export`)
                   : item.hint}
-              className="relative flex min-h-[62px] w-full flex-col items-center justify-center gap-1 rounded-lg border px-1 py-1.5 text-center transition-colors disabled:cursor-not-allowed"
-              style={{
-                borderColor: active
-                  ? 'color-mix(in srgb, var(--accent), var(--border-subtle) 44%)'
-                  : 'transparent',
-                color: disabled
-                  ? 'var(--text-muted)'
-                  : active ? 'var(--text-strong)' : 'var(--text-muted)',
-                background: active
-                  ? 'color-mix(in srgb, var(--accent), var(--surface-1) 86%)'
-                  : 'transparent',
-                opacity: disabled ? 0.55 : 1,
-                boxShadow: active ? '0 5px 16px rgba(0,0,0,0.2)' : undefined,
-              }}
-              onMouseEnter={(event) => {
-                if (active || disabled) return;
-                event.currentTarget.style.background = 'color-mix(in srgb, var(--surface-1), transparent 12%)';
-                event.currentTarget.style.borderColor = 'var(--border-subtle)';
-              }}
-              onMouseLeave={(event) => {
-                if (active) return;
-                event.currentTarget.style.background = 'transparent';
-                event.currentTarget.style.borderColor = 'transparent';
-              }}
+              className="editor-rail-button workflow-step"
             >
               <span
-                className="absolute right-1 top-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[8px] font-bold"
-                style={{
-                  background: active ? 'var(--accent)' : 'var(--surface-2)',
-                  color: active ? 'var(--surface-0)' : 'var(--text-muted)',
-                }}
-                aria-hidden="true"
-              >
-                {item.step}
-              </span>
-              <span
-                className="flex h-7 w-7 items-center justify-center rounded-md"
-                style={{ color: active ? 'var(--accent)' : undefined }}
+                className="workflow-step-icon"
                 aria-hidden="true"
               >
                 {item.icon}
               </span>
-              <span className="max-w-full truncate text-[9px] font-semibold leading-tight">
+              <span className="max-w-full [overflow-wrap:anywhere]">
                 {item.label}
               </span>
-              {item.locked && <Lock className="absolute bottom-1 right-1 h-2.5 w-2.5" aria-hidden="true" />}
+              {item.locked && <Lock className="absolute right-1 top-1 size-3" aria-hidden="true" />}
             </button>
           );
         })}

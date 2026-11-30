@@ -7,16 +7,14 @@ import {
 } from '@/components/settings/uiScalePreference';
 
 /**
- * Maps the screen's DPI-normalized (logical) size to a base UI scale factor, so
- * the default density is compact on smaller monitors instead of crowded while
- * staying at the reference size on 1440p-and-larger. `screen.avail*` are in
- * CSS px (logical), so this corresponds to the DPI-scaled rendering.
+ * Scales from the 1080p reference up to 135% at 4K in CSS pixels.
+ * The shorter dimension keeps ultrawide screens with less vertical room compact.
+ * Logical pixels account for the display scaling already applied by the OS.
  */
-function computeScreenSizeFactor(width: number): number {
-  if (width >= 2000) return 1; // 1440p & larger → reference size
-  if (width >= 1600) return 0.9; // 1080p → 90%
-  if (width >= 1200) return 0.82; // small laptops
-  return 0.72; // tiny
+function computeScreenSizeFactor(width: number, height: number): number {
+  const equivalentWidth = Math.min(width, height * 16 / 9);
+  const factor = 1 + (equivalentWidth / 1920 - 1) * 0.35;
+  return Math.round(Math.max(0.85, Math.min(1.35, factor)) * 100) / 100;
 }
 
 /**
@@ -47,7 +45,8 @@ export function useUiScale() {
         const { getCurrentWebview } = await import('@tauri-apps/api/webview');
 
         const userScale = getSavedUiScale();
-        const screenFactor = computeScreenSizeFactor(window.screen.availWidth);
+        const { width, height } = window.screen;
+        const screenFactor = computeScreenSizeFactor(width, height);
         const effectiveZoom = userScale * screenFactor;
 
         if (Math.abs(effectiveZoom - lastZoom) < 0.001) return;

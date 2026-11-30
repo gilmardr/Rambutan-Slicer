@@ -8,15 +8,10 @@ import type { ToolLayout } from '@/components/layout/floatingLayoutPreferences';
 import { ContextMenu, type ContextMenuEntry } from '@/components/ui/ContextMenu';
 import { Tooltip } from '@/components/ui/Tooltip';
 
-/**
- * The square tile's side, in pixels. The Tailwind classes that size the tiles have
- * to spell this number out — the scanner reads source text and does not evaluate
- * constants — so change the classes and this together.
- */
-const TILE_SIZE_PX = 54;
+const TILE_WIDTH_PX = 58;
 
 /** The docked column's width — the tile plus its inset each side — also used to inset the floating panel stack. */
-export const TOOL_RAIL_WIDTH_PX = TILE_SIZE_PX + 12;
+export const TOOL_RAIL_WIDTH_PX = TILE_WIDTH_PX + 12;
 
 /**
  * One entry of the rail: a tile, its tooltip, and what a click does.
@@ -58,7 +53,7 @@ interface ToolRailProps {
   entries: ToolRailEntry[];
   /** Column down the left edge, or bar centred under the app bar. */
   layout: ToolLayout;
-  /** Horizontal offset for the column layout when another persistent rail is beside it. */
+  /** Left edge of the space available beside the workflow rail. */
   leftOffsetPx?: number;
   /** Fired when the layout is switched from the rail's own context menu. */
   onLayoutChange: (layout: ToolLayout) => void;
@@ -399,12 +394,7 @@ const DISABLED_STYLES: React.CSSProperties = {
   opacity: 0.45,
 };
 
-// Only colours and the hover brightness are transitioned. `transition-all` also
-// watched width and transform, so the layout swap made the browser tween the
-// entry's own box (a column entry is a scrollbar narrower than `w-[54px]`, and
-// the scrollbar goes away in the bar) at the same time as the fold animation was
-// driving transform — two engines animating one property is the glitch.
-const TILE_BASE = 'flex h-[54px] items-center justify-center rounded-[5.5px] border transition-[color,background-color,border-color,filter,box-shadow] duration-150 hover:brightness-110';
+const TILE_BASE = 'editor-rail-button editor-tool-tile flex items-center justify-center rounded-lg border transition-[color,background-color,border-color,filter,box-shadow] duration-150 enabled:hover:brightness-110';
 
 /**
  * The tool rail: a list of entries, in two layouts chosen in Settings and driven
@@ -433,7 +423,7 @@ export function ToolRail({ entries, layout, leftOffsetPx = 6, onLayoutChange }: 
   // back up to the column.
   //
   // The rail is a scroll container, so `isFolding` lifts the clip for the length
-  // of the flight: a turned entry is wider than the 54px column and would
+  // of the flight: a turned entry is wider than the column and would
   // otherwise be cut off against its own box.
   React.useLayoutEffect(() => {
     const container = containerRef.current;
@@ -506,9 +496,11 @@ export function ToolRail({ entries, layout, leftOffsetPx = 6, onLayoutChange }: 
     <div
       ref={containerRef}
       className={`${layout === 'vertical'
-        ? 'fixed left-1.5 top-[var(--topbar-height)] bottom-0 z-40 flex w-[54px] flex-col items-stretch gap-1.5 overflow-y-auto py-1.5 custom-scrollbar pointer-events-auto'
-        : 'fixed left-1/2 top-[calc(var(--topbar-height)+4px)] z-40 flex -translate-x-1/2 flex-row items-stretch gap-1.5 overflow-x-auto px-1.5 custom-scrollbar pointer-events-auto'}${isFolding ? ' !overflow-visible' : ''}`}
-      style={layout === 'vertical' ? { left: leftOffsetPx } : undefined}
+        ? 'fixed top-[var(--topbar-height)] bottom-0 z-40 flex flex-col items-stretch gap-1.5 overflow-y-auto py-1.5 custom-scrollbar pointer-events-auto'
+        : 'fixed right-1.5 top-[calc(var(--topbar-height)+4px)] z-40 mx-auto flex w-max flex-row items-stretch gap-1.5 overflow-x-auto px-1.5 custom-scrollbar pointer-events-auto'}${isFolding ? ' !overflow-visible' : ''}`}
+      style={layout === 'vertical'
+        ? { left: leftOffsetPx, width: TILE_WIDTH_PX }
+        : { left: leftOffsetPx, maxWidth: `calc(100% - ${leftOffsetPx + 6}px)` }}
       data-no-drag="true"
       data-no-window-drag="true"
       role="toolbar"
@@ -521,7 +513,7 @@ export function ToolRail({ entries, layout, leftOffsetPx = 6, onLayoutChange }: 
         // Which recipe the tile wears. `invertLit` flips only this, never `active`.
         const lit = entry.invertLit === true ? !entry.active : entry.active;
         const iconColor = !lit
-          ? 'var(--text-muted)'
+          ? 'var(--text-strong)'
           : entry.tone === 'panel' ? 'var(--accent-secondary)' : 'var(--accent)';
         const separation = entry.separated === 'below'
           ? (layout === 'vertical' ? ' mb-3' : ' mr-3')
@@ -531,7 +523,7 @@ export function ToolRail({ entries, layout, leftOffsetPx = 6, onLayoutChange }: 
         const isDisabled = entry.disabled === true;
         // Where the tile sits in the rail and which side takes the group gap. The
         // tooltip's wrapper carries it, so the tile and its hint are one flex child.
-        const geometry = `${layout === 'vertical' ? 'w-full' : 'w-[54px] shrink-0'}${separation}`;
+        const geometry = `${layout === 'vertical' ? 'w-full' : 'shrink-0'}${separation}`;
 
         return (
           <Tooltip
@@ -539,15 +531,14 @@ export function ToolRail({ entries, layout, leftOffsetPx = 6, onLayoutChange }: 
             content={(
               // The popover is a fixed width, so a centred short line over a longer
               // one reads as a caption for it rather than hanging left.
-              <span className="block text-center">
+              <span className="block text-center text-[13px] leading-snug">
                 {_(entry.label)}
                 <span className="block" style={{ color: 'var(--text-muted)' }}>{_(entry.hint)}</span>
               </span>
             )}
             // One box width for every tile rather than one sized per text, which is
             // what made the longest hint's box look nothing like its neighbours.
-            // Narrow on purpose: the hint wraps instead of the box spreading.
-            width={140}
+            width={184}
             // Pinned under the tile rather than under the pointer: the box would
             // otherwise slide around inside the tile and sit differently on every
             // button. 8px clears the tile's own border. The column's tiles stack, so
@@ -567,11 +558,14 @@ export function ToolRail({ entries, layout, leftOffsetPx = 6, onLayoutChange }: 
               onBlur={() => entry.onHover?.(false)}
               onContextMenu={openLayoutMenu}
               className={`${TILE_BASE} w-full${isDisabled ? ' cursor-not-allowed' : ''}`}
-              style={isDisabled ? DISABLED_STYLES : lit ? styles.on : styles.off}
+              style={{
+                ...(isDisabled ? DISABLED_STYLES : lit ? styles.on : styles.off),
+                width: layout === 'horizontal' ? TILE_WIDTH_PX : undefined,
+              }}
               aria-label={_(entry.label)}
               aria-pressed={entry.active}
             >
-              <Icon className="h-7 w-7" style={{ color: isDisabled ? 'var(--text-muted)' : iconColor }} />
+              <Icon className="editor-tool-icon" style={{ color: isDisabled ? 'var(--text-muted)' : iconColor }} aria-hidden="true" />
             </button>
           </Tooltip>
         );

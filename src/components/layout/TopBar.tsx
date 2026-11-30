@@ -16,7 +16,7 @@ import { StructuredDialogModal } from '@/components/ui/StructuredDialogModal';
 import type { ContextMenuEntry } from '@/components/ui/ContextMenu';
 import { AppCommandPalette } from '@/components/layout/AppCommandPalette';
 import { WorkflowNavigationRail, type WorkflowNavigationStep } from '@/components/layout/WorkflowNavigationRail';
-import { Activity, AlertTriangle, Anchor, BookOpen, ChevronDown, FilePlus2, FolderInput, FolderOpen, Heart, Maximize2, Minimize2, Power, Printer, Ruler, Save, SaveAll, Settings, Square, Upload, X } from 'lucide-react';
+import { Activity, AlertTriangle, BookOpen, ChevronDown, FilePlus2, FolderInput, FolderOpen, Heart, Maximize2, Minimize2, Power, Printer, Ruler, Save, SaveAll, Settings, Square, Upload, X } from 'lucide-react';
 import {
   applyThemeCustomColors,
   getSavedThemeCustomColors,
@@ -605,7 +605,7 @@ export function TopBar({
       mode: 'prepare',
       label: _(msg`Prepare`),
       step: 1,
-      icon: <FolderOpen className="h-3 w-3" strokeWidth={2.5} />,
+      icon: <FolderOpen strokeWidth={2.1} />,
       hint: _(msg`Arrange model and transforms`),
       locked: false,
     },
@@ -613,7 +613,11 @@ export function TopBar({
       mode: 'support',
       label: _(msg`Support`),
       step: 2,
-      icon: <Anchor className="h-3 w-3" strokeWidth={2.5} />,
+      icon: (
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth={2.05} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 8h24M7 5h18M6 27h20M9 11v16m7-16v16m7-16v16" />
+        </svg>
+      ),
       hint: _(msg`Build and tune supports`),
       locked: !hasModels,
     },
@@ -621,7 +625,7 @@ export function TopBar({
       mode: 'export',
       label: _(msg`Export`),
       step: 3,
-      icon: <Upload className="h-3 w-3" strokeWidth={2.5} />,
+      icon: <Upload strokeWidth={2.1} />,
       hint: _(msg({ id: 'prepGuide.sliceHint', message: 'Check the printer and material profiles, then slice to preview or save.' })),
       locked: !hasModels,
     },
@@ -629,7 +633,7 @@ export function TopBar({
       mode: 'printing',
       label: _(msg`Printing`),
       step: 4,
-      icon: <Printer className="h-3 w-3" strokeWidth={2.5} />,
+      icon: <Printer strokeWidth={2.1} />,
       hint: _(msg`Inspect sliced layers before printing`),
       locked: !hasModels || !hasPrintingData,
     },
