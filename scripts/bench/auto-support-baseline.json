@@ -14,7 +14,7 @@
       "islands": 1,
       "islandSource": "authored",
       "candidates": 450,
-      "entities": 1195,
+      "entities": 1194,
       "placedByType": {
         "trunk": 162,
         "branch": 1,
@@ -29,14 +29,14 @@
         "trunk": 162,
         "branch": 1,
         "leaf": 287,
-        "brace": 745
+        "brace": 744
       },
       "contacts": 450,
       "roots": 162,
       "joints": 779,
       "curvedSegments": 0,
-      "memberLengthMm": 5423.4899668059625,
-      "memberVolumeMm3": 5919.207957199995,
+      "memberLengthMm": 5414.990163964927,
+      "memberVolumeMm3": 5912.532227659405,
       "aboveContact": 0,
       "worstAboveContactMm": 0,
       "coveragePct": 99.9451754385965,

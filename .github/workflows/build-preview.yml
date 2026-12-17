@@ -7,7 +7,7 @@ on:
         description: Branch to build the preview release from
         required: true
         type: string
-        default: dev
+        default: main-rambutan
       pr_run_id:
         description: Workflow run ID of the PR check to download macOS artifacts from
         required: false
@@ -556,6 +556,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Install Chromium for release import verification
+        if: runner.os == 'Linux'
+        run: npx playwright-core install --with-deps chromium
+
       # Next asks for this on every run ("No build cache found"): its compiler and
       # fetch caches live in `.next/cache`, and restoring that across runs is worth
       # a minute or two of each frontend build.
@@ -761,6 +765,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Install Chromium for release import verification
+        run: npx playwright-core install chromium
 
       # Next asks for this on every run ("No build cache found"): its compiler and
       # fetch caches live in `.next/cache`, and restoring that across runs is worth

@@ -143,11 +143,20 @@ jobs:
           # a warm cancelled after 24 crates left the key every release attempt and
           # warm then hit, each recompiling 330 crates and saving none of them.
 
-      - name: Generate plugin registry
-        run: node scripts/generate-plugin-registry.mjs
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Generate plugin registry
+        run: node scripts/generate-plugin-registry.mjs
+
+      - name: Install Chromium for release import verification
+        run: npx playwright-core install chromium
 
       # The build it feeds is `tauri build --target universal-apple-darwin`, and the
       # CLI owns those details from there: the per-arch cargo invocations, the

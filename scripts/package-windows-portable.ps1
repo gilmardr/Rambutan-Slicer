@@ -30,7 +30,11 @@ $manifest = Get-Content -LiteralPath (Join-Path $root 'src-tauri/Cargo.toml') -R
 $packageName = [regex]::Match($manifest, '(?m)^name\s*=\s*"([^"]+)"').Groups[1].Value
 if (-not $packageName) { throw 'Could not read the Tauri executable name from Cargo.toml.' }
 
-$exe = Join-Path $root "src-tauri/target/$Triple/release/$packageName.exe"
+# Match Cargo's output directory so a previous default build cannot be packaged
+# when this build used an external drive.
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+if (-not [IO.Path]::IsPathRooted($target)) { $target = Join-Path $root "src-tauri/$target" }
+$exe = Join-Path $target "$Triple/release/$packageName.exe"
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Built executable not found: $exe" }
 $notices = Join-Path $root 'public/THIRD-PARTY-NOTICES.txt'
 if (-not (Test-Path -LiteralPath $notices -PathType Leaf)) { throw "Third-party notices not found: $notices (prebuild:tauri generates them)." }

@@ -7964,6 +7964,10 @@ msgstr ""
 msgid "Print started. Use <0>Monitor</0> in the top bar to view live progress and webcam."
 msgstr ""
 
+#: src/components/layout/WorkflowNavigationRail.tsx:44
+msgid "Print workflow"
+msgstr "Druckablauf"
+
 #: src/components/settings/profileFormAtoms.tsx:684
 msgid "Print time override (experimental)"
 msgstr ""
@@ -10226,6 +10230,10 @@ msgstr ""
 #: src/components/modals/SliceCompletedModal.tsx:61
 msgid "Slicing Finished"
 msgstr ""
+
+#: src/components/layout/WorkflowNavigationRail.tsx:72
+msgid "Slicing in progress. Workflow navigation is temporarily disabled."
+msgstr "Slicing läuft. Die Navigation zwischen den Schritten ist vorübergehend deaktiviert."
 
 #: src/components/layout/TopBar.tsx:1016
 msgid "Slicing in progress. Topbar actions are temporarily disabled."

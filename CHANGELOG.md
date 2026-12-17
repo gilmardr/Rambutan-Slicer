@@ -3,6 +3,28 @@
 Cada versão lista o que há de novo e o que foi corrigido em relação à anterior.
 A seção da versão também vira o texto da release no GitHub.
 
+## [0.7.15] - 2026-12-17
+
+### Windows
+
+Build x64 recompilada e verificada com as correções desta versão.
+
+### Linux
+
+Build pelo GitHub Actions.
+
+### macOS
+
+Build pelo GitHub Actions.
+
+### Todas as plataformas
+
+- Corrigidos o nome acessível da barra de etapas e o aviso exibido durante o fatiamento.
+- Atualizados os rótulos e as dicas da barra de etapas em português.
+- Corrigidos os testes de referência para a geração de suportes com e sem grade.
+- Ajustados os workflows do GitHub Actions para a branch Rambutan e a verificação de importação.
+- Corrigida a localização dos artefatos Rust ao usar um diretório de build externo.
+
 As notas seguem sempre a mesma ordem de prioridade: **Windows** primeiro,
 depois **Linux** e por último **macOS**. O que vale para todas as plataformas
 vem em "Todas as plataformas", depois das três. Uma plataforma sem mudanças

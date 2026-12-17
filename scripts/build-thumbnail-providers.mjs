@@ -62,10 +62,11 @@ const isUniversal = platform === 'darwin' && triple === 'universal-apple-darwin'
 
 const binExt = platform === 'windows' ? '.exe' : '';
 const targetArgs = process.env.CARGO_BUILD_TARGET ? ['--target', triple] : [];
-// Release artifact dir differs when --target is specified
-const releaseSuffix = process.env.CARGO_BUILD_TARGET
-      ? path.join('target', triple, 'release')
-      : path.join('target', 'release');
+// Cargo resolves a relative CARGO_TARGET_DIR from the crate's working directory.
+// Tauri's resource paths remain fixed even when Cargo builds on a different drive.
+function releaseDir(crateDir, target = process.env.CARGO_BUILD_TARGET) {
+      return path.resolve(crateDir, process.env.CARGO_TARGET_DIR || 'target', target || '', 'release');
+}
 
 function run(cmd, args, cwd) {
       console.log(`[build-thumbnail-providers] ${cmd} ${args.join(' ')}`);
@@ -172,7 +173,7 @@ if (isUniversal) {
                   ['build', '--release', '--bin', 'dragonfruit-voxl-thumbnailer', '--target', archTriple],
                   cliCrateDir,
             );
-            const archBin = path.join(cliCrateDir, 'target', archTriple, 'release', 'dragonfruit-voxl-thumbnailer');
+            const archBin = path.join(releaseDir(cliCrateDir, archTriple), 'dragonfruit-voxl-thumbnailer');
             const sidecarDst = path.join(externalBinDir, `dragonfruit-voxl-thumbnailer-${archTriple}`);
             copyFileSync(archBin, sidecarDst);
             archBins.push(sidecarDst);
@@ -210,7 +211,7 @@ if (platform === 'windows') {
       }
       run('cargo', ['build', '--release', ...targetArgs], comCrateDir);
 
-      const dllSrc = path.join(comCrateDir, releaseSuffix, COM_DLL_NAME);
+      const dllSrc = path.join(releaseDir(comCrateDir), COM_DLL_NAME);
       mkdirSync(winResourcesDir, { recursive: true });
       installComDll(dllSrc, path.join(winResourcesDir, COM_DLL_NAME));
 }
@@ -226,8 +227,8 @@ if (!isUniversal && (platform === 'linux' || platform === 'darwin')) {
             cliCrateDir,
       );
 
-      const binSrc = path.join(cliCrateDir, releaseSuffix, `dragonfruit-voxl-thumbnailer${binExt}`);
-      const macExternalBinDir = path.join(cliCrateDir, releaseSuffix);
+      const binSrc = path.join(releaseDir(cliCrateDir), `dragonfruit-voxl-thumbnailer${binExt}`);
+      const macExternalBinDir = path.join(cliCrateDir, 'target', 'release');
       const destinationDir = platform === 'darwin' ? macExternalBinDir : binariesDir;
       mkdirSync(destinationDir, { recursive: true });
       const binDst = path.join(destinationDir, `dragonfruit-voxl-thumbnailer-${triple}${binExt}`);

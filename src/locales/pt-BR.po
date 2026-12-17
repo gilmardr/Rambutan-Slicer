@@ -1160,7 +1160,7 @@ msgstr ""
 
 #: src/components/layout/TopBar.tsx:604
 msgid "Arrange model and transforms"
-msgstr ""
+msgstr "Posicione e ajuste o modelo"
 
 #. Tool rail entry. The tool that auto-packs the models onto the plate.
 #: src/components/controls/toolRailEntries.ts:67
@@ -1806,7 +1806,7 @@ msgstr ""
 
 #: src/components/layout/TopBar.tsx:612
 msgid "Build and tune supports"
-msgstr ""
+msgstr "Crie e ajuste os suportes"
 
 #: src/volumeAnalysis/IslandVolumes/components/IslandVolumesHierarchyCard.tsx:901
 msgid "Build Hierarchy"
@@ -3848,7 +3848,7 @@ msgstr ""
 
 #: src/components/controls/ToolRail.tsx:513
 msgid "Editor tools"
-msgstr ""
+msgstr "Ferramentas de edição"
 
 #: src/features/slicing/components/SlicingPanel.tsx:3187
 msgid "Elapsed {slicingElapsedLabel}"
@@ -5147,7 +5147,7 @@ msgstr ""
 
 #: src/components/layout/TopBar.tsx:628
 msgid "Inspect sliced layers before printing"
-msgstr ""
+msgstr "Revise as camadas fatiadas antes de imprimir"
 
 #: src/features/scene/sceneImportMessages.ts:115
 msgid "Inspecting {fileName}"
@@ -5671,7 +5671,7 @@ msgstr "Carregue um modelo e procure ilhas."
 
 #: src/components/layout/TopBar.tsx:1020
 msgid "Load a model in Prepare to unlock Support and Export"
-msgstr ""
+msgstr "Carregue um modelo em Preparar para liberar Suportes e Exportar"
 
 #: src/components/controls/AutoRotationPanel.tsx:81
 msgid "Load a model to get an orientation suggestion."
@@ -7896,7 +7896,7 @@ msgstr ""
 
 #: src/components/layout/TopBar.tsx:601
 msgid "Prepare"
-msgstr ""
+msgstr "Preparar"
 
 #: src/components/layout/EmptySceneState.tsx:603
 msgid "Prepare a model"
@@ -8031,6 +8031,10 @@ msgstr ""
 #: src/components/organisms/modals/PrintingModals.tsx:1000
 msgid "Print started. Use <0>Monitor</0> in the top bar to view live progress and webcam."
 msgstr ""
+
+#: src/components/layout/WorkflowNavigationRail.tsx:44
+msgid "Print workflow"
+msgstr "Fluxo de impressão"
 
 #: src/components/settings/profileFormAtoms.tsx:684
 msgid "Print time override (experimental)"
@@ -9245,7 +9249,7 @@ msgstr ""
 
 #: src/components/layout/TopBar.tsx:1019
 msgid "Run slicing in Export to unlock Printing preview"
-msgstr ""
+msgstr "Fatie o modelo em Exportar para liberar a prévia de impressão"
 
 #: src/components/controls/AutoSupportPanel.tsx:940
 msgid "Run the selected preparation stages"
@@ -10295,6 +10299,10 @@ msgstr ""
 msgid "Slicing Finished"
 msgstr ""
 
+#: src/components/layout/WorkflowNavigationRail.tsx:72
+msgid "Slicing in progress. Workflow navigation is temporarily disabled."
+msgstr "Fatiamento em andamento. A navegação entre etapas está temporariamente desativada."
+
 #: src/components/layout/TopBar.tsx:1016
 msgid "Slicing in progress. Topbar actions are temporarily disabled."
 msgstr ""
@@ -10708,7 +10716,7 @@ msgstr ""
 
 #: src/components/layout/TopBar.tsx:609
 msgid "Support"
-msgstr ""
+msgstr "Suportes"
 
 #. placeholder {0}: id.slice(0, 8)
 #: src/components/controls/SupportProximityPanel.tsx:26

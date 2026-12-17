@@ -89,8 +89,9 @@ jobs:
             });
             // An empty or truncated listing would read as "every branch is
             // gone" and take every preview with it.
-            if (!branches.some(({ name }) => name === 'dev')) {
-              core.setFailed('Branch list does not include dev; refusing to sweep.');
+            const defaultBranch = context.payload.repository?.default_branch;
+            if (!defaultBranch || !branches.some(({ name }) => name === defaultBranch)) {
+              core.setFailed('Branch list does not include the default branch; refusing to sweep.');
               return;
             }
             const liveTags = new Set(branches.map(({ name }) => tagFor(name)));

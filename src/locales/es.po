@@ -7965,6 +7965,10 @@ msgstr "Impresión iniciada correctamente."
 msgid "Print started. Use <0>Monitor</0> in the top bar to view live progress and webcam."
 msgstr "Impresión iniciada. Usa <0>Monitor</0> en la barra superior para seguir el progreso y la cámara web en directo."
 
+#: src/components/layout/WorkflowNavigationRail.tsx:44
+msgid "Print workflow"
+msgstr "Flujo de impresión"
+
 #: src/components/settings/profileFormAtoms.tsx:684
 msgid "Print time override (experimental)"
 msgstr ""
@@ -10228,6 +10232,10 @@ msgstr "Laminado completado"
 #: src/components/modals/SliceCompletedModal.tsx:61
 msgid "Slicing Finished"
 msgstr "Laminado terminado"
+
+#: src/components/layout/WorkflowNavigationRail.tsx:72
+msgid "Slicing in progress. Workflow navigation is temporarily disabled."
+msgstr "Laminado en curso. La navegación entre etapas está desactivada temporalmente."
 
 #: src/components/layout/TopBar.tsx:1016
 msgid "Slicing in progress. Topbar actions are temporarily disabled."

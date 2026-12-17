@@ -29,6 +29,7 @@ on:
     branches:
       - dev
       - main
+      - main-rambutan
 
 permissions:
   contents: read
