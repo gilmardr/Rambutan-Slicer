@@ -19,6 +19,8 @@ on:
     branches:
       - main
       - dev
+    tags:
+      - 'v*'
     paths:
       - package.json
       - package-lock.json
@@ -75,10 +77,9 @@ jobs:
 
           # GitHub's prerelease flag means "not the stable/production channel",
           # not "not yet finished". Only a final (no prerelease id) version on
-          # main is the stable channel — every dev-branch build (final or
-          # RC/beta of the dev line) and every RC/beta on main is a
-          # GitHub prerelease.
-          if [[ "$branch" == "main" && "$has_prerelease_suffix" == "false" ]]; then
+          # main and version tags are the stable channel when the version is
+          # final. Dev branch builds and prereleases stay on the prerelease channel.
+          if [[ ( "$branch" == "main" || "${{ github.ref_type }}" == "tag" ) && "$has_prerelease_suffix" == "false" ]]; then
             is_prerelease="false"
           else
             is_prerelease="true"
@@ -107,7 +108,7 @@ jobs:
             publish_updater_json="false"
           fi
 
-          if [[ "$branch" == "main" ]]; then
+          if [[ "$branch" == "main" || "${{ github.ref_type }}" == "tag" ]]; then
             if [[ "$has_prerelease_suffix" == "true" ]]; then
               release_label="Release candidate ${tag_name}"
             else
@@ -143,6 +144,27 @@ jobs:
                 printf '%s\n' "$changelog_notes"
               else
                 echo "Manually triggered release for version ${current_version} from the ${branch} branch."
+              fi
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            if [[ "${{ github.ref_name }}" != "$tag_name" ]]; then
+              echo "::error::Tag ${{ github.ref_name }} does not match package version ${tag_name}."
+              exit 1
+            fi
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "version=${current_version}" >> "$GITHUB_OUTPUT"
+            echo "tag_name=${tag_name}" >> "$GITHUB_OUTPUT"
+            echo "release_name=${release_label}" >> "$GITHUB_OUTPUT"
+            {
+              echo "release_body<<EOF"
+              if [[ "$has_changelog_notes" == "true" ]]; then
+                printf '%s\n' "$changelog_notes"
+              else
+                echo "Release for version ${current_version} from tag ${tag_name}."
               fi
               echo "EOF"
             } >> "$GITHUB_OUTPUT"
