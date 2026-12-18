@@ -57,7 +57,7 @@ fn supported_extensions() -> Vec<&'static str> {
 }
 
 /// The display name the shell shows for this handler.
-const PROVIDER_NAME: &str = "DragonFruit Thumbnail Provider";
+const PROVIDER_NAME: &str = "Rambutan Slicer Thumbnail Provider";
 
 // ── Global DLL module handle ──────────────────────────────────────────────
 static mut G_MODULE: HINSTANCE = HINSTANCE(std::ptr::null_mut());

@@ -912,7 +912,10 @@ async function collectOutputFileTypes(discovered) {
                         throw new Error(`[plugin-registry] ${entry.fileExtension} is declared by both "${claimed}" and "${source.pluginId}"`);
                   }
                   claimedBy.set(entry.fileExtension, source.pluginId);
-                  entries.push(entry);
+                  entries.push({
+                        ...entry,
+                        displayName: entry.displayName.replaceAll('DragonFruit', 'Rambutan Slicer'),
+                  });
             }
             if (fileTypes.length > 0) {
                   console.log(`[plugin-registry] ${source.pluginId} declares ${fileTypes.length} output file type(s): ${fileTypes.map((entry) => entry.fileExtension).join(', ')}`);
