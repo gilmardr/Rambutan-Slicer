@@ -3,6 +3,7 @@ import test from 'node:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setupI18n } from '@lingui/core';
+import { msg } from '@lingui/core/macro';
 import { I18nProvider } from '@lingui/react';
 import { messages } from '@/locales/pt-BR.js';
 import { WorkflowNavigationRail } from '../WorkflowNavigationRail';
@@ -15,7 +16,7 @@ test('the workflow toolbar and slicing hint use the compiled Portuguese catalog'
       root.render(
         <I18nProvider i18n={i18n}>
           <WorkflowNavigationRail
-            steps={[{ mode: 'prepare', label: 'Preparar', step: 1, icon: null, hint: '', locked: false }]}
+            steps={[{ mode: 'prepare', label: i18n._(msg`Prepare`), step: 1, icon: null, hint: '', locked: false }]}
             activeMode="prepare"
             isDisabled
             onModeChange={() => {}}
