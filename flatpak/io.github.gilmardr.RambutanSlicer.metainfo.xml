@@ -13,8 +13,7 @@
 
   <description>
     <p>
-      Rambutan Slicer is an open-source resin slicer for SLA and MSLA 3D printers,
-      an independent fork of DragonFruit by the Open Resin Alliance.
+      Rambutan Slicer is an open-source resin slicer for SLA and MSLA 3D printers.
       Prepare STL and 3MF models for printing with multi-printer fleet
       management, advanced support generation, and integrated preview.
     </p>
