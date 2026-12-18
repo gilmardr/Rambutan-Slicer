@@ -73,7 +73,7 @@ type ThemeProfileExchangeHeader = {
   kind: 'dragonfruit-theme-profile';
   formatVersion: 1;
   exportedAt: string;
-  generator: 'DragonFruit';
+  generator: 'Rambutan Slicer';
   appVersion?: string;
 };
 
@@ -430,14 +430,14 @@ const BUILT_IN_THEME_PROFILES: ThemeProfile[] = [
   },
   {
     id: 'dragonfruit-dark',
-    name: 'DragonFruit Dark',
+    name: 'Classic Dark',
     preference: 'dark',
     colors: DRAGONFRUIT_DARK_THEME_COLORS,
     isBuiltIn: true,
   },
   {
     id: 'dragonfruit-light',
-    name: 'DragonFruit Light',
+    name: 'Classic Light',
     preference: 'light',
     colors: DRAGONFRUIT_LIGHT_THEME_COLORS,
     isBuiltIn: true,
@@ -631,7 +631,7 @@ export function exportThemeProfileToJson(params: {
       kind: 'dragonfruit-theme-profile',
       formatVersion: 1,
       exportedAt: new Date().toISOString(),
-      generator: 'DragonFruit',
+      generator: 'Rambutan Slicer',
       appVersion: params.appVersion?.trim() || undefined,
     },
     theme: {

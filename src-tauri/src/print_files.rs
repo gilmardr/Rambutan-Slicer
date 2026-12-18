@@ -252,7 +252,7 @@ pub async fn delete_print_temp_file(source_path: String) -> Result<bool, String>
             return Ok(false);
         }
         if !is_dragonfruit_temp_artifact(&source) {
-            return Err("Refusing to delete non-DragonFruit temp artifact path".to_string());
+            return Err("Refusing to delete a path outside the Rambutan Slicer temporary artifacts".to_string());
         }
         std::fs::remove_file(&source)
             .map_err(|err| format!("Failed deleting temp artifact: {err}"))?;

@@ -9,7 +9,7 @@ import { useEffect, useRef, useSyncExternalStore, type Dispatch, type MutableRef
 import * as THREE from 'three';
 import { buildModelEdgeGeometry } from '@/hooks/useStlGeometry';
 import { getWorkspaceCameraSettingsServerSnapshot, getWorkspaceCameraSettingsSnapshot, subscribeToWorkspaceCameraSettings } from '@/components/settings/workspaceCameraPreferences';
-import { BAKED_OCCLUSION_ATTRIBUTE, bakeOcclusionForGeometry, bumpBakedOcclusionVersion, canBakeOcclusion } from '@/features/scene/bakedOcclusion';
+import { BAKED_OCCLUSION_ATTRIBUTE, bakeOcclusionForGeometry, bumpBakedOcclusionVersion, canBakeOcclusion, canBakeOcclusionForGeometry } from '@/features/scene/bakedOcclusion';
 import type { LoadedModel } from './loadedModel';
 
 /**
@@ -124,8 +124,7 @@ export function useBakedOcclusionPass({
     const queue = modelsRef.current
       .filter((model) => {
         const geometry = model.geometry.geometry;
-        if (!geometry.getAttribute('position')) return false;
-        if (geometry.userData.skipBakedOcclusion === true) return false;
+        if (!canBakeOcclusionForGeometry(geometry)) return false;
         // Re-bake when the geometry was replaced (repair, boolean cut, hole
         // punch): the attribute lives on the old geometry, so without this the
         // new shape would be shaded with the old shape's occlusion.

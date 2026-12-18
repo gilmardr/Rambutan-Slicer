@@ -1357,7 +1357,7 @@ export class ExportManager {
       ...(sceneContext?.activePlateId ? { activePlateId: sceneContext.activePlateId } : {}),
       supports,
       meta: {
-        generator: 'DragonFruit',
+        generator: 'Rambutan Slicer',
         ...(sceneContext?.printer ? { printer: sceneContext.printer } : {}),
       },
       extensions: {

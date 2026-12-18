@@ -712,7 +712,7 @@ export function PluginsSettingsTab() {
                     )}
                     {manifest.description && (
                       <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                        {manifest.description}
+                        {isBuiltin ? manifest.description.replaceAll('DragonFruit', 'Rambutan Slicer') : manifest.description}
                       </div>
                     )}
 

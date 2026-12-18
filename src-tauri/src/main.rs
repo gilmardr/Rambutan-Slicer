@@ -1917,7 +1917,7 @@ fn main() {
             .targets([
                 Target::new(TargetKind::Stdout),
                 Target::new(TargetKind::LogDir {
-                    file_name: Some("dragonfruit".to_string()),
+                    file_name: Some(logging::LOG_FILE_STEM.to_string()),
                 }),
                 Target::new(TargetKind::Webview),
             ])
@@ -2175,7 +2175,7 @@ fn main() {
             updater_channel::save_update_channel
         ])
         .build(tauri::generate_context!())
-        .expect("error while running DragonFruit desktop app")
+        .expect("error while running Rambutan Slicer")
         .run(|app_handle, event| {
             // CloseRequested does not fire on macOS Cmd+Q, so also flush the
             // tracked window state when the app itself is quitting.

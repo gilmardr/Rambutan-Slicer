@@ -3,6 +3,13 @@
 Cada versão lista o que há de novo e o que foi corrigido em relação à anterior.
 A seção da versão também vira o texto da release no GitHub.
 
+## [0.7.16] - 2026-12-18
+
+### Todas as plataformas
+
+- A importação de malhas com mais de um milhão de triângulos na prévia deixa de calcular o sombreamento de oclusão ambiente. Isso reduz o uso de memória ao abrir STLs grandes.
+- O aviso de travamento, os logs e as mensagens do aplicativo passam a usar o nome Rambutan Slicer. A tela Sobre aponta para os créditos na documentação.
+
 ## [0.7.15] - 2026-12-17
 
 ### Windows

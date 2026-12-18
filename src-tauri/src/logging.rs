@@ -4,6 +4,8 @@
 #[allow(unused_imports)]
 use super::*;
 
+pub(crate) const LOG_FILE_STEM: &str = "rambutan-slicer";
+
 /// Returns the path to the log-level preference file.
 /// This is intentionally computed with raw env vars so it can be called
 /// before the Tauri app (and its path resolver) is initialised.
@@ -49,7 +51,7 @@ pub(crate) fn log_startup_header() {
         .unwrap_or_else(|_| "unknown".to_string());
 
     log::info!(
-        "[header] DragonFruit {} (debug={}) os={} arch={} cores={} log_level={}",
+        "[header] Rambutan Slicer {} (debug={}) os={} arch={} cores={} log_level={}",
         env!("CARGO_PKG_VERSION"),
         cfg!(debug_assertions),
         std::env::consts::OS,
@@ -109,7 +111,7 @@ pub async fn read_log_tail(app: DragonFruitAppHandle, lines: usize) -> Result<St
         .path()
         .app_log_dir()
         .map_err(|e| format!("Failed to resolve log dir: {e}"))?;
-    let log_file = log_dir.join("dragonfruit.log");
+    let log_file = log_dir.join(format!("{LOG_FILE_STEM}.log"));
     match std::fs::read_to_string(&log_file) {
         Ok(content) => {
             let max = lines.clamp(10, 10_000);
@@ -135,7 +137,7 @@ pub async fn open_log_file(app: DragonFruitAppHandle) -> Result<(), String> {
         .path()
         .app_log_dir()
         .map_err(|e| format!("Failed to resolve log dir: {e}"))?;
-    let log_file = log_dir.join("dragonfruit.log");
+    let log_file = log_dir.join(format!("{LOG_FILE_STEM}.log"));
     if !log_file.exists() {
         return Err("Log file does not exist yet.".to_string());
     }
@@ -173,7 +175,7 @@ pub async fn delete_log_file(app: DragonFruitAppHandle) -> Result<(), String> {
         .path()
         .app_log_dir()
         .map_err(|e| format!("Failed to resolve log dir: {e}"))?;
-    let log_file = log_dir.join("dragonfruit.log");
+    let log_file = log_dir.join(format!("{LOG_FILE_STEM}.log"));
     match std::fs::remove_file(&log_file) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

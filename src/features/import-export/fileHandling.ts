@@ -33,7 +33,13 @@ export function getPluginImportWarningForFileName(name: string): {
   const ext = getFileExtension(name);
   if (!ext) return null;
   const fileType = PLUGIN_SCENE_FILE_TYPES.find((ft) => ft.fileExtension.toLowerCase() === ext);
-  return fileType?.importWarning ?? null;
+  const warning = fileType?.importWarning;
+  if (!warning) return null;
+  return {
+    ...warning,
+    title: warning.title.replaceAll('DragonFruit', 'Rambutan Slicer'),
+    body: warning.body.replaceAll('DragonFruit', 'Rambutan Slicer'),
+  };
 }
 
 /** First plugin import warning among the given files, or null if none apply. */

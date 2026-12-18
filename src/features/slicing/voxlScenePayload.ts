@@ -96,7 +96,7 @@ export async function bakeVoxlScenePayload(
       activeModelId: null,
       selectedModelIds: [],
       supports: buildSupportExportFromStores(getSupportSnapshot(), SUPPORT_EXPORT_SOURCE),
-      meta: { generator: 'DragonFruit' },
+      meta: { generator: 'Rambutan Slicer' },
     },
     new Map(),
   );

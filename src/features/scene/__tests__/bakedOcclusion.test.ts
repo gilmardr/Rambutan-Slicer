@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { describe, it } from 'node:test';
 import * as THREE from 'three';
-import { mapCornerValuesToVertices, meshTokenForGeometry, rememberLoadedMeshMesh } from '../bakedOcclusion';
+import { bakeOcclusionForGeometry, canBakeOcclusionForGeometry, mapCornerValuesToVertices, meshTokenForGeometry, rememberLoadedMeshMesh } from '../bakedOcclusion';
 
 /**
  * An indexed geometry's index buffer is the *corner* order, not a vertex lookup.
@@ -19,6 +19,26 @@ function quadIndexed(): THREE.BufferGeometry {
   geometry.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1));
   return geometry;
 }
+
+test('large meshes skip the native occlusion request, including indexed meshes', async () => {
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { __TAURI_INTERNALS__: {} } });
+  try {
+    const geometry = quadIndexed();
+    assert.equal(canBakeOcclusionForGeometry(geometry), true);
+    // Simulate the corner count without allocating a multi-million-triangle mesh.
+    geometry.getIndex()!.count = 12_000_000;
+    assert.equal(canBakeOcclusionForGeometry(geometry), false);
+    assert.equal(await bakeOcclusionForGeometry(geometry), null);
+
+    geometry.setIndex(null);
+    geometry.getAttribute('position').count = 12_000_000;
+    assert.equal(await bakeOcclusionForGeometry(geometry), null);
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
 
 test('indexed geometry takes each vertex value from the corner that draws it', () => {
   // A bake of this quad: corners in index order, and corners that share a vertex

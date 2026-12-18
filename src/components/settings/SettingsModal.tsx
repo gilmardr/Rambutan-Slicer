@@ -166,9 +166,9 @@ const DRAGONFRUIT_GIT_BUILD_LABEL = DRAGONFRUIT_GIT_COMMIT
   ? `${DRAGONFRUIT_GIT_REF ? `${DRAGONFRUIT_GIT_REF} @ ` : ''}${DRAGONFRUIT_GIT_COMMIT}${DRAGONFRUIT_BUILD_PLATFORM ? ` · ${DRAGONFRUIT_BUILD_PLATFORM}` : ''}`
   : '';
 const ORA_LOGO_DARK_URL = '/dragonfruit_assets/branding/open_resin_alliance_logo_darkmode.png';
-const DRAGONFRUIT_REPO_URL = 'https://github.com/Open-Resin-Alliance/DragonFruit';
 // Corresponding source for this build (AGPL-3.0-or-later, sections 6 and 13).
 const RAMBUTAN_REPO_URL = 'https://github.com/gilmardr/Rambutan-Slicer';
+const PROJECT_DOCS_URL = `${RAMBUTAN_REPO_URL}#readme`;
 const DEFAULT_SLICING_THUMBNAIL_RENDER_SETTINGS: SlicingThumbnailRenderSettings = {
   includeGradient: false,
   includeBuildPlate: false,
@@ -683,9 +683,9 @@ export function SettingsModal({
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'dragonfruit-theme';
+        .replace(/^-+|-+$/g, '') || 'rambutan-theme';
 
-      const fileName = `${safeName}.dragonfruit-theme.json`;
+      const fileName = `${safeName}.rambutan-theme.json`;
       const bytes = new TextEncoder().encode(exportJson);
 
       try {
@@ -1622,15 +1622,6 @@ export function SettingsModal({
                             className="h-9 w-auto object-contain"
                             style={isLightTheme ? { filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.35))' } : undefined}
                           />
-                          <span
-                            className="absolute right-0 top-0 inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
-                            style={{
-                              color: '#ffffff',
-                              background: 'linear-gradient(135deg, #3b0764 0%, #991b1b 50%, #9a3412 100%)',
-                            }}
-                          >
-                            <Trans>Independent fork based on DragonFruit</Trans>
-                          </span>
                         </div>
 
                         <div className="mt-3 flex flex-col items-center gap-2">
@@ -1787,10 +1778,9 @@ export function SettingsModal({
 
                         <div className="flex items-center justify-center gap-2 text-[12px]">
                           <Github className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                          <span style={{ color: 'var(--text-muted)' }}>{_(msg`Based on:`)}</span>
                           <button
                             onClick={async () => {
-                              const url = DRAGONFRUIT_REPO_URL;
+                              const url = PROJECT_DOCS_URL;
                               try {
                                 const { invoke } = await import('@tauri-apps/api/core');
                                 await invoke('open_external_url', { url });
@@ -1801,7 +1791,7 @@ export function SettingsModal({
                             className="inline-flex items-center gap-1 underline underline-offset-2 font-mono tracking-tighter"
                             style={{ color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
                           >
-                            Open-Resin-Alliance/DragonFruit
+                            <Trans>Documentation and credits</Trans>
                             <ExternalLink className="h-3 w-3" />
                           </button>
                         </div>

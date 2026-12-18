@@ -62,7 +62,7 @@ async function resolveLogDirPath(): Promise<string> {
   const dir = await appLogDir();
   const separator = await sep();
   // Ensure we always have exactly one separator between dir and filename
-  return dir.endsWith(separator) ? `${dir}dragonfruit.log` : `${dir}${separator}dragonfruit.log`;
+  return dir.endsWith(separator) ? `${dir}rambutan-slicer.log` : `${dir}${separator}rambutan-slicer.log`;
 }
 
 async function revealLogFile(path: string): Promise<void> {

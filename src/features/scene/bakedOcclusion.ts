@@ -53,6 +53,18 @@ export function canBakeOcclusion(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+// The native fallback copies the position soup across IPC. Near the STL preview
+// cap this adds hundreds of MB while the renderer is also building its BVH.
+const MAX_BAKED_OCCLUSION_TRIANGLES = 1_000_000;
+
+export function canBakeOcclusionForGeometry(geometry: THREE.BufferGeometry): boolean {
+  const positions = geometry.getAttribute('position');
+  return canBakeOcclusion()
+    && !!positions
+    && geometry.userData.skipBakedOcclusion !== true
+    && (geometry.getIndex()?.count ?? positions.count) <= MAX_BAKED_OCCLUSION_TRIANGLES * 3;
+}
+
 /**
  * Bake one model's occlusion and return its per-vertex values, or `null` when
  * the native bake is unreachable (plain web build), the mesh has no usable
@@ -71,7 +83,7 @@ export function canBakeOcclusion(): boolean {
 export async function bakeOcclusionForGeometry(
   geometry: THREE.BufferGeometry,
 ): Promise<Float32Array | null> {
-  if (!canBakeOcclusion()) return null;
+  if (!canBakeOcclusionForGeometry(geometry)) return null;
 
   const positions = geometry.getAttribute('position');
   if (!positions) return null;
@@ -334,11 +346,7 @@ function toCornerValues(
 export async function bakeAndAttachOcclusionForGeometry(
   geometry: THREE.BufferGeometry,
 ): Promise<boolean> {
-  // Not an experiment any more: what is left is a capability check, since the
-  // bake is native and the plain web build has no command to call.
-  if (!canBakeOcclusion()) return false;
   if (!(currentIntensity > 0)) return false;
-  if (!geometry.getAttribute('position')) return false;
 
   const occlusion = await bakeOcclusionForGeometry(geometry);
   if (!occlusion) return false;

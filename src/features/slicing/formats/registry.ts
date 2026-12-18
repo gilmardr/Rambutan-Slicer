@@ -47,7 +47,7 @@ export function getAvailableOutputFormatOptions(): Array<{ value: PrinterOutputF
     .sort((a, b) => a.localeCompare(b))
     .map((format) => {
       const def = resolveBuiltinPluginSlicingFormat(format);
-      return { value: format, label: def?.displayName ?? format };
+      return { value: format, label: def?.displayName.replaceAll('DragonFruit', 'Rambutan Slicer') ?? format };
     });
 }
 

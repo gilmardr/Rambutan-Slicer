@@ -584,7 +584,7 @@ mod nav {
         let rc = unsafe {
             (navlib.nl_create)(
                 &mut handle,
-                b"DragonFruit\0".as_ptr() as *const _,
+                b"Rambutan Slicer\0".as_ptr() as *const _,
                 accessors.as_ptr(),
                 accessors.len(),
                 &opts,

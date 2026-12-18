@@ -127,7 +127,7 @@ Acrescentado pelo Rambutan:
 - **Regras de múltiplos parâmetros do CTB,** que ajustam a exposição das camadas normais.
 - **Identidade visual própria:** nome, ícones, instalador e tema. Os temas salvos do DragonFruit são migrados.
 - **Interface em português do Brasil,** além de inglês, espanhol, francês, alemão, tcheco e eslovaco.
-- **Releases deste fork** sem a assinatura nem o canal de atualização automática do DragonFruit, e uma tela Sobre com o link para o código-fonte e o crédito ao DragonFruit.
+- **Releases deste fork** sem a assinatura nem o canal de atualização automática do DragonFruit, e uma tela Sobre com links para o código-fonte e os créditos nesta documentação.
 
 A documentação técnica de cada ferramenta está em [`docs/dev/`](docs/dev/).
 

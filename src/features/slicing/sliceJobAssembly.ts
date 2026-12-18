@@ -31,7 +31,7 @@ import {
 // The app, not the engine: format encoders stamp this as the slicer that made the
 // file. Left out when unknown (e.g. under tests) so no encoder writes a guess.
 export const SLICER_IDENTITY = {
-  name: 'DragonFruit',
+  name: 'Rambutan Slicer',
   version: process.env.NEXT_PUBLIC_APP_VERSION || undefined,
 };
 

@@ -3,7 +3,7 @@
 //! WebKit gives each content process a hard memory ceiling — 16 GB on macOS —
 //! and kills it on the spot when it cannot shrink below it. The app process
 //! survives, so the window stays open, empty and grey, with no error anywhere
-//! the user can see. That is what a "DragonFruit just froze" report looks like
+//! the user can see. That is what a freeze report looks like
 //! from the outside.
 //!
 //! The webview pings this module while it is alive. Silence means one of three
@@ -49,7 +49,7 @@ const NOTABLE_GAP: Duration = Duration::from_secs(15);
 /// Event the webview answers with a heartbeat. Mirrored in `webviewHeartbeat.ts`.
 const PROBE_EVENT: &str = "webview-watchdog:probe";
 
-const DIALOG_TITLE: &str = "DragonFruit stopped responding";
+const DIALOG_TITLE: &str = "Rambutan Slicer stopped responding";
 const DIALOG_MESSAGE: &str = "The window's display process stopped and had to be shut down. \
      Reloading brings the window back, but unsaved changes to the scene are lost.\n\n\
      Reload now?";

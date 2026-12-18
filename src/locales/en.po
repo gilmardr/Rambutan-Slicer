@@ -4977,8 +4977,8 @@ msgid "Increase value"
 msgstr "Increase value"
 
 #: src/components/settings/SettingsModal.tsx:1631
-msgid "Independent fork based on DragonFruit"
-msgstr "Independent fork based on DragonFruit"
+msgid "Documentation and credits"
+msgstr ""
 
 #: src/components/controls/IslandsPanel.tsx:304
 msgid "Individual lowest-vertex triangles on the mesh surface"
@@ -10443,13 +10443,13 @@ msgid "Sponsor"
 msgstr "Sponsor"
 
 #: src/components/settings/SponsorsCarousel.tsx:510
-msgid "Support DragonFruit"
-msgstr "Support DragonFruit"
+msgid "Support the Open Resin Alliance"
+msgstr ""
 
 #: src/components/settings/SponsorsCarousel.tsx:494
 #: src/components/settings/SponsorsCarousel.tsx:499
-msgid "DragonFruit sponsors"
-msgstr "DragonFruit sponsors"
+msgid "Open Resin Alliance sponsors"
+msgstr ""
 
 #: src/components/controls/autoSupport/autoSupportPanelTabs.ts:73
 msgid "Stability"
@@ -11780,8 +11780,8 @@ msgid "Unsupported islands"
 msgstr "Unsupported islands"
 
 #: src/features/slicing/components/LutCurveEditor.tsx:1146
-msgid "Unsupported LUT profile format. Use a DragonFruit .lutcurve.json file or a UVTools 256-value .lut/.json LUT array."
-msgstr "Unsupported LUT profile format. Use a DragonFruit .lutcurve.json file or a UVTools 256-value .lut/.json LUT array."
+msgid "Unsupported LUT profile format. Use a Rambutan Slicer .lutcurve.json file or a UVTools 256-value .lut/.json LUT array."
+msgstr ""
 
 #: src/features/scene/sceneImportMessages.ts:220
 msgid "Unsupported scene file: {fileName}"

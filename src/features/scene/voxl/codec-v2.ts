@@ -424,7 +424,7 @@ async function prepareVoxlDocumentV2(
   // ── Build chunk payloads ──────────────────────────────────────────────
 
   const meta: VoxlMeta = {
-    generator: input.meta?.generator ?? 'DragonFruit',
+    generator: input.meta?.generator ?? 'Rambutan Slicer',
     generatorVersion: input.meta?.generatorVersion,
     createdAt: nowIso,
     updatedAt: nowIso,
