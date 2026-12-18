@@ -101,6 +101,7 @@ interface TopBarProps {
   onSaveScene?: () => void;
   onSaveSceneAs?: () => void;
   onOpenScene?: () => void;
+  onOpenMesh?: () => void;
   onOpenPreparedModel?: (entry: PreparedModelLibraryEntry) => Promise<boolean>;
   recentOpenedFiles?: RecentOpenedFileEntry[];
   onReopenRecentFile?: (entryId: string) => Promise<boolean> | boolean;
@@ -171,6 +172,7 @@ export function TopBar({
   onSaveScene,
   onSaveSceneAs,
   onOpenScene,
+  onOpenMesh,
   onOpenPreparedModel,
   recentOpenedFiles = [],
   onReopenRecentFile,
@@ -671,7 +673,7 @@ export function TopBar({
       id: 'import-mesh',
       label: _(msg`Import mesh…`),
       icon: Upload,
-      disabled: topbarActionsDisabled || !onLoadMeshChange,
+      disabled: topbarActionsDisabled || (!onOpenMesh && !onLoadMeshChange),
       startsGroup: true,
     },
     {
@@ -710,8 +712,11 @@ export function TopBar({
         onOpenScene?.();
         break;
       case 'import-mesh':
-        if (typeof document === 'undefined') break;
-        (document.getElementById('topbar-mesh-input') as HTMLInputElement | null)?.click();
+        if (onOpenMesh) {
+          onOpenMesh();
+        } else if (typeof document !== 'undefined') {
+          (document.getElementById('topbar-mesh-input') as HTMLInputElement | null)?.click();
+        }
         break;
       case 'import-scene':
         if (typeof document === 'undefined') break;

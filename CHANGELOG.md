@@ -3,6 +3,14 @@
 Cada versão lista o que há de novo e o que foi corrigido em relação à anterior.
 A seção da versão também vira o texto da release no GitHub.
 
+## [0.7.17] - 2026-12-18
+
+### Todas as plataformas
+
+- O comando **Importar malha** no menu usa o seletor nativo no desktop para abrir STLs grandes diretamente do disco.
+- A importação ignora a classificação automática de malhas muito grandes quando o reparo automático está desativado, evitando a cópia integral dos triângulos para essa análise.
+- Inclui a correção de memória na prévia de STL e o nome Rambutan Slicer nos avisos e logs da 0.7.16.
+
 ## [0.7.16] - 2026-12-18
 
 ### Todas as plataformas

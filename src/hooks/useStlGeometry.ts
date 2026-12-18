@@ -225,7 +225,7 @@ export interface ProcessGeometryOptions {
 // allocating a second full copy before normals/BVH work begins.
 const IN_PLACE_PROCESSING_VERTEX_THRESHOLD = 12_000_000;
 // Native analyze/repair on extremely large meshes can take minutes with little
-// practical benefit in auto-import flows. In auto mode, skip native processing
+// practical benefit in auto-import flows. Skip automatic native processing
 // beyond this size and let users opt-in via manual Repair.
 const AUTO_NATIVE_PROCESSING_TRIANGLE_THRESHOLD = 3_000_000;
 // EdgesGeometry builds an internal hash map keyed by unique vertex positions
@@ -440,7 +440,9 @@ export async function processGeometry(bufferGeometry: THREE.BufferGeometry, opti
   
   if (checkTauri() && !skipAll) {
     const nativeMode = options.nativeProcessingMode ?? 'auto';
-    const skipAutoNativeProcessingForSize = nativeMode === 'auto'
+    // Both import modes run automatically. With auto repair off, "none" still
+    // classifies the model/support split, which would send the same large soup.
+    const skipAutoNativeProcessingForSize = (nativeMode === 'auto' || nativeMode === 'none')
       && sourceTriangleEstimate >= AUTO_NATIVE_PROCESSING_TRIANGLE_THRESHOLD;
 
     if (skipAutoNativeProcessingForSize) {

@@ -304,6 +304,20 @@ describe('processGeometry classification bypass', () => {
     assert.equal(repairCalled, false, 'should not run repair');
   });
 
+  it('skips automatic classification on very large input with auto repair disabled', async () => {
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0], 3));
+    geom.setIndex([0, 1, 2]);
+    // Prep measures the input index before cloning it. Simulate a large input
+    // without allocating millions of indices for the rest of the test.
+    Object.defineProperty(geom.getIndex()!, 'count', { value: 12_369_900 });
+    await processGeometry(geom, {
+      nativeProcessingMode: 'none',
+      _isTauriRuntime: () => true,
+      _classifyFromGeometry: async () => assert.fail('large meshes must not be staged for automatic classification'),
+    });
+  });
+
   /**
    * A VOXL entry's baked classification is the answer the native pass would
    * produce for these exact triangles, so re-running the classifier can only

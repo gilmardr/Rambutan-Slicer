@@ -7140,6 +7140,7 @@ export default function Home() {
         onHeatmapColorChange={scene.onHeatmapColorChange}
         isSlicingBusy={isSlicingBusy}
         onLoadMeshChange={handleLoadMeshChangeWithZip}
+        onOpenMesh={() => { void handleOpenMeshDialog(); }}
         onImportSceneChange={handleImportSceneChangeWithZip}
         onNewScene={handleRequestNewScene}
         onSaveScene={() => { void handleTopBarSaveScene(); }}
