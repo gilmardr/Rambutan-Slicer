@@ -27,12 +27,12 @@ test('large meshes skip the native occlusion request, including indexed meshes',
     const geometry = quadIndexed();
     assert.equal(canBakeOcclusionForGeometry(geometry), true);
     // Simulate the corner count without allocating a multi-million-triangle mesh.
-    geometry.getIndex()!.count = 12_000_000;
+    Object.defineProperty(geometry.getIndex()!, 'count', { value: 12_000_000 });
     assert.equal(canBakeOcclusionForGeometry(geometry), false);
     assert.equal(await bakeOcclusionForGeometry(geometry), null);
 
     geometry.setIndex(null);
-    geometry.getAttribute('position').count = 12_000_000;
+    Object.defineProperty(geometry.getAttribute('position'), 'count', { value: 12_000_000 });
     assert.equal(await bakeOcclusionForGeometry(geometry), null);
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
