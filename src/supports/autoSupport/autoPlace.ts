@@ -518,6 +518,26 @@ function branchCollidesWithSDF(
 // ---------------------------------------------------------------------------
 
 /**
+ * Knots per parent shaft, tallied once per knot collection. Drafts are
+ * immutable, so a collection's tally cannot go stale. Asking host by host used
+ * to walk every knot each time, once per nearby host per candidate.
+ */
+const knotTallies = new WeakMap<SupportState['knots'], Map<string, number>>();
+
+function knotsPerShaft(knots: SupportState['knots']): Map<string, number> {
+    let tally = knotTallies.get(knots);
+    if (!tally) {
+        tally = new Map();
+        for (const id in knots) {
+            const shaftId = knots[id].parentShaftId;
+            tally.set(shaftId, (tally.get(shaftId) ?? 0) + 1);
+        }
+        knotTallies.set(knots, tally);
+    }
+    return tally;
+}
+
+/**
  * Count how many knots (branches + leaves) ride the host's shaft.
  * Does NOT count brace knots (they ride their type's declared span prefix).
  */
@@ -534,12 +554,9 @@ function countAttachmentsOnHost(
     // Also match legacy knots that reference the entity id directly.
     segmentIds.add(hostId);
 
+    const tally = knotsPerShaft(snapshot.knots);
     let count = 0;
-    for (const knot of Object.values(snapshot.knots)) {
-        if (segmentIds.has(knot.parentShaftId)) {
-            count++;
-        }
-    }
+    for (const shaftId of segmentIds) count += tally.get(shaftId) ?? 0;
     return count;
 }
 

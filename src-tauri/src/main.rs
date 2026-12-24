@@ -65,6 +65,7 @@ mod external;
 mod file_dialogs;
 mod logging;
 mod scene_autosave;
+mod soup_request;
 mod plugin_registry;
 mod webview_watchdog;
 mod window_state;

@@ -262,7 +262,7 @@ export function deduplicateCandidates(
     const cellSize = baseRadius;
     const cellRange = Math.max(1, Math.ceil(maxGate / cellSize));
 
-    // Bucket by XY cell. The grown suppression gate reaches `cellRange`
+    // Retained candidates by XY cell. The grown suppression gate reaches `cellRange`
     // cells out; the per-pair Z check happens inside the loop.
     const grid = new Map<string, CandidatePoint[]>();
     const cellOf = (c: CandidatePoint): string => {
@@ -270,15 +270,6 @@ export function deduplicateCandidates(
         const cy = Math.round(c.tipPos.y / cellSize);
         return `${cx},${cy}`;
     };
-    for (const c of candidates) {
-        const key = cellOf(c);
-        const bucket = grid.get(key);
-        if (bucket) {
-            bucket.push(c);
-        } else {
-            grid.set(key, [c]);
-        }
-    }
 
     const sorted = [...candidates].sort((a, b) => b.priority - a.priority);
     const retained: CandidatePoint[] = [];
@@ -293,9 +284,7 @@ export function deduplicateCandidates(
             for (let dy = -cellRange; dy <= cellRange && !duplicate; dy++) {
                 const bucket = grid.get(`${cx + dx},${cy + dy}`);
                 if (!bucket) continue;
-                for (const r of retained) {
-                    // Only candidates bucketed here can be this close.
-                    if (!bucket.some((rr) => rr.id === r.id)) continue;
+                for (const r of bucket) {
                     const ddx = c.tipPos.x - r.tipPos.x;
                     const ddy = c.tipPos.y - r.tipPos.y;
                     const dz = Math.abs(c.tipPos.z - r.tipPos.z);
@@ -324,7 +313,11 @@ export function deduplicateCandidates(
             }
         }
 
-        if (!duplicate) retained.push(c);
+        if (duplicate) continue;
+        retained.push(c);
+        const bucket = grid.get(`${cx},${cy}`);
+        if (bucket) bucket.push(c);
+        else grid.set(`${cx},${cy}`, [c]);
     }
 
     return retained.sort((a, b) => b.priority - a.priority);

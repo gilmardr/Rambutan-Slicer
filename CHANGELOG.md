@@ -3,6 +3,14 @@
 Cada versão lista o que há de novo e o que foi corrigido em relação à anterior.
 A seção da versão também vira o texto da release no GitHub.
 
+## [Não lançado]
+
+### Todas as plataformas
+
+- Corrigido o congelamento da janela ao gerar suportes automáticos em modelos com muitos triângulos. O modelo era convertido inteiro em texto antes da busca por áreas em balanço, e a tela parava durante a conversão. Agora ele é enviado em formato binário.
+- O cálculo dos suportes automáticos e dos contraventamentos ficou mais rápido em modelos com muitos pontos de contato. Os suportes gerados são os mesmos.
+- Se um dos processos da busca por ilhas falhar, a busca termina com erro em vez de ficar esperando para sempre. Em modelos muito grandes, a busca usa menos processos ao mesmo tempo para não esgotar a memória.
+
 ## [0.7.17] - 2026-12-18
 
 ### Todas as plataformas

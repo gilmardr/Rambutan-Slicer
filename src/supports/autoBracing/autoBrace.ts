@@ -38,6 +38,7 @@ import { generateLateralStabilisers, getSupportTypeDescriptor, parsePrefixedSegm
 import { resolveSegmentEndpoints } from '../SupportPrimitives/Knot/segmentEndpoints';
 import { linePassesMeshClearance } from './meshClearance';
 import { segmentToSegmentDistance } from '../geometry/segmentDistance';
+import { SpatialHashGrid2D } from '@/volumeAnalysis/Islands/spatialHashGrid2D';
 
 const EPS = 0.000001;
 /** The types auto-bracing samples. Derived, so a ninth type joins by declaring it. */
@@ -645,13 +646,15 @@ function autoBracingMinPairSpanMm(settings: AutoBracingSettings): number {
 /**
  * Whether the plan segment between posts `aIndex` and `bIndex` comes closer
  * than `clearanceMm` to any other post. Only interior points count: the ends
- * are the two posts being joined.
+ * are the two posts being joined. `postGrid` holds the index of every post, so
+ * only the ones around the segment are measured.
  */
 function segmentPassesThroughOtherPost(
     points: ReadonlyArray<{ x: number; y: number }>,
     aIndex: number,
     bIndex: number,
     clearanceMm: number,
+    postGrid: SpatialHashGrid2D<number>,
 ): boolean {
     const a = points[aIndex];
     const b = points[bIndex];
@@ -659,7 +662,8 @@ function segmentPassesThroughOtherPost(
     const dy = b.y - a.y;
     const lengthSq = dx * dx + dy * dy;
     if (lengthSq < EPS) return false;
-    for (let i = 0; i < points.length; i++) {
+    const reachMm = Math.sqrt(lengthSq) / 2 + clearanceMm;
+    for (const i of postGrid.query((a.x + b.x) / 2, (a.y + b.y) / 2, reachMm)) {
         if (i === aIndex || i === bIndex) continue;
         const p = points[i];
         // A post standing on one of the ends is that end's twin (closer than
@@ -696,6 +700,8 @@ function buildGroupPairs(
         return { x: base.x, y: base.y };
     });
     const postClearanceMm = Math.max(0.5, minSpanMm);
+    const postGrid = new SpatialHashGrid2D<number>(Math.max(1, maxRun / 4));
+    footprints.forEach((p, index) => postGrid.insert(p.x, p.y, index));
 
     const edges: Edge[] = [];
     for (let i = 0; i < group.length; i++) {
@@ -720,7 +726,7 @@ function buildGroupPairs(
             if (gridDiagonal) edge.gridDiagonal = true;
             // A brace that runs through a third post does not tie two
             // neighbours together: it pierces that shaft on the way.
-            if (segmentPassesThroughOtherPost(footprints, i, j, postClearanceMm)) continue;
+            if (segmentPassesThroughOtherPost(footprints, i, j, postClearanceMm, postGrid)) continue;
             edges.push(edge);
         }
     }

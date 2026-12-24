@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isTauriRuntime } from '@/utils/tauriRuntime';
+import { invokeSoupScan } from './nativeSoupScan';
 import type { DetectedIsland } from './types';
 
 /** Raw shape returned by the `scan_mesh_minima` Tauri command (camelCase). */
@@ -12,17 +13,13 @@ interface RawLocalMinimum {
 /**
  * Invoke the stateless Rust mesh-minima scanner on world-space (build-plate)
  * positions and map the result to unified {@link DetectedIsland}s (source
- * 'minima'). The Tauri import is dynamic, and a plain browser returns no minima
+ * 'minima'). A plain browser returns no minima
  * without trying to invoke a desktop command. No ROIs, no brushes — just coordinates.
  */
 export async function scanMeshMinima(positions: Float32Array, k?: number): Promise<DetectedIsland[]> {
   if (!isTauriRuntime()) return [];
 
-  const { invoke } = await import('@tauri-apps/api/core');
-  const raw = await invoke<RawLocalMinimum[]>('scan_mesh_minima', {
-    positions: Array.from(positions),
-    k,
-  });
+  const raw = await invokeSoupScan<RawLocalMinimum[]>('scan_mesh_minima', positions, { k });
   return raw.map((m, i) => ({
     id: `m${i}`,
     source: 'minima' as const,
