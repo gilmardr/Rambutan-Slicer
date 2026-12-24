@@ -206,7 +206,7 @@ async function sliceCandidateLayers(
   const candidateLayers: Int32Array[] = new Array(numLayers);
 
   const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 4) : 4;
-  const concurrency = Math.min(Math.max(2, cores), numLayers);
+  const concurrency = scanWorkerCount(cores, numLayers, positions.byteLength);
 
   const reportSliceProgress = createProgressThrottle();
   const workers: Worker[] = Array.from(
@@ -219,10 +219,13 @@ async function sliceCandidateLayers(
   let nextIndex = 0;
   let done = 0;
 
-  await Promise.all(
-    workers.map(
+  try {
+    await Promise.all(workers.map(
       (w) =>
-        new Promise<void>((resolve) => {
+        new Promise<void>((resolve, reject) => {
+          // A worker that dies answers nothing more. Without this the scan
+          // waits on it forever and the progress window never closes.
+          w.onerror = (event) => reject(new Error(event.message || 'island scan worker failed'));
           const runNext = () => {
             if (nextIndex >= numLayers) {
               resolve();
@@ -245,11 +248,24 @@ async function sliceCandidateLayers(
           };
           runNext();
         }),
-    ),
-  );
-
-  workers.forEach((w) => w.terminate());
+    ));
+  } finally {
+    workers.forEach((w) => w.terminate());
+  }
   return candidateLayers;
+}
+
+/** Most memory the scan workers' own copies of the model may take together. */
+const MAX_WORKER_POSITION_BYTES = 2 * 1024 ** 3;
+
+/**
+ * One worker per core, fewer when the model is large: every worker holds its
+ * own copy of the positions, so a five million triangle model on 24 cores
+ * would need over 4 GB before any slicing.
+ */
+export function scanWorkerCount(cores: number, numLayers: number, positionBytes: number): number {
+  const byMemory = Math.max(1, Math.floor(MAX_WORKER_POSITION_BYTES / Math.max(1, positionBytes)));
+  return Math.min(Math.max(2, cores), numLayers, byMemory);
 }
 
 interface GridGeom {

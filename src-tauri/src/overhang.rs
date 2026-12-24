@@ -1467,6 +1467,15 @@ pub struct OverhangScan {
     pub stability: Option<StabilityReport>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OverhangScanOptions {
+    self_support_angle_deg: f32,
+    px_mm: f32,
+    label: Option<String>,
+    has_raft: Option<bool>,
+}
+
 /// Tauri IPC command: weld a world-space triangle soup (9 floats per triangle)
 /// and classify overhang regions with projected-footprint masks. Stateless —
 /// no model cache. Mirrors `scan_mesh_minima`'s shape.
@@ -1476,17 +1485,22 @@ pub struct OverhangScan {
 /// sideload path re-classifies here because its triangle ids do not match the
 /// rendered geometry, and the client-side fallback has nowhere else to run —
 /// so the report is logged here rather than from `scan_islands_from_path`.
+///
+/// The soup is the raw request body; see [`crate::soup_request`].
 #[tauri::command]
-pub async fn scan_overhangs(
-    positions: Vec<f32>,
-    self_support_angle_deg: f32,
-    px_mm: f32,
-    label: Option<String>,
-    has_raft: Option<bool>,
-) -> Result<OverhangScan, String> {
+pub async fn scan_overhangs(request: tauri::ipc::Request<'_>) -> Result<OverhangScan, String> {
+    let (bytes, options) =
+        crate::soup_request::read_soup_request::<OverhangScanOptions>(&request)?;
+    let OverhangScanOptions {
+        self_support_angle_deg,
+        px_mm,
+        label,
+        has_raft,
+    } = options;
     tauri::async_runtime::spawn_blocking(move || {
+        let positions = crate::soup_request::soup_positions(&bytes)?;
         let (regions, report) = overhang_and_stability_from_soup(
-            &positions,
+            positions,
             self_support_angle_deg,
             px_mm,
             has_raft.unwrap_or(false),

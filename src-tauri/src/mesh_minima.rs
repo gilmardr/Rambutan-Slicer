@@ -267,16 +267,24 @@ fn scan_minima_parallel(mesh: &IndexedMesh, k: Option<usize>) -> Vec<LocalMinimu
         .collect()
 }
 
+#[derive(Debug, Deserialize)]
+struct MinimaScanOptions {
+    k: Option<usize>,
+}
+
 /// Tauri IPC command: weld a world-space triangle soup (9 floats per triangle)
 /// and return all local vertical minima. Stateless — no model cache (the cache
 /// in the original only served the dropped brush-proposal feature).
+///
+/// The soup is the raw request body; see [`crate::soup_request`].
 #[tauri::command]
 pub async fn scan_mesh_minima(
-    positions: Vec<f32>,
-    k: Option<usize>,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<Vec<LocalMinimum>, String> {
+    let (bytes, MinimaScanOptions { k }) = crate::soup_request::read_soup_request(&request)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mesh = IndexedMesh::from_triangle_soup(&positions, 1e-5);
+        let positions = crate::soup_request::soup_positions(&bytes)?;
+        let mesh = IndexedMesh::from_triangle_soup(positions, 1e-5);
         let tri_count = mesh.triangle_count();
         let vert_count = mesh.vertex_count();
 

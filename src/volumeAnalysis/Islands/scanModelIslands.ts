@@ -5,6 +5,7 @@ import { getSettings } from '@/supports/Settings/state';
 import { classifyIntersection } from './intersection';
 import { detectVoxelIslands } from './detect';
 import { scanMeshMinima } from './meshMinima';
+import { invokeSoupScan } from './nativeSoupScan';
 import { mergeOverhangRegions, overhangRegionToIsland } from './useIslands';
 import type { DetectedIsland, OverhangScan } from './types';
 
@@ -61,16 +62,12 @@ export async function scanModelIslands(input: ScanModelIslandsInput): Promise<De
       if (phase) input.onProgress?.({ phase, done, total });
     }),
     scanMeshMinima(world.positions, input.minimaK),
-    (async () => {
-      const { invoke } = await import('@tauri-apps/api/core');
-      return invoke<OverhangScan>('scan_overhangs', {
-        positions: Array.from(world.positions),
-        selfSupportAngleDeg: getSettings().autoSupport?.overhangSelfSupportAngleDeg ?? 45,
-        pxMm: 0.25,
-        label: null,
-        hasRaft: input.hasRaft,
-      });
-    })(),
+    invokeSoupScan<OverhangScan>('scan_overhangs', world.positions, {
+      selfSupportAngleDeg: getSettings().autoSupport?.overhangSelfSupportAngleDeg ?? 45,
+      pxMm: 0.25,
+      label: null,
+      hasRaft: input.hasRaft,
+    }),
   ]);
 
   const voxels = voxelResult.status === 'fulfilled'

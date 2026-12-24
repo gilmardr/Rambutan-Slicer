@@ -18,6 +18,7 @@ import { buildIslandPucks, markerIdFor } from './islandPuckMarkers';
 import { buildIslandInstances, VOXEL_DISC_RADIUS_FACTOR, type IslandVisual } from './islandInstances';
 import type { IslandMarker } from '@/volumeAnalysis/IslandScan/islandOverlayLogic';
 import { scanMeshMinima } from './meshMinima';
+import { invokeSoupScan } from './nativeSoupScan';
 import { type DetectedIsland, type TipInfo, type OverhangRegion, type OverhangScan, type PoseStabilityWire, type Vec3Loop, SUPPORTED_RADIUS_MM } from './types';
 import { classifyIntersection } from './intersection';
 import { getSnapshot } from '@/supports/state';
@@ -474,10 +475,7 @@ export function useIslands({ geom, transform, layerHeightMm, supportTips, plateZ
         try {
           const world = prepareWorldGeom();
           if (world) {
-            // Tauri invoke not available in plain browser, so dynamic import is required.
-            const { invoke } = await import('@tauri-apps/api/core');
-            const scan = await invoke<OverhangScan>('scan_overhangs', {
-              positions: Array.from(world.positions),
+            const scan = await invokeSoupScan<OverhangScan>('scan_overhangs', world.positions, {
               selfSupportAngleDeg:
                 getSettings().autoSupport?.overhangSelfSupportAngleDeg ??
                 OVERHANG_SELF_SUPPORT_ANGLE_DEG,
@@ -487,7 +485,6 @@ export function useIslands({ geom, transform, layerHeightMm, supportTips, plateZ
             });
             if (scanEpochRef.current !== epoch) return;
             setToppleCoverage(scanNeedsCoverage(scan.stability));
-        setDragTotalMm3(scan.stability?.dragMomentMm3 ?? 0);
             setDragTotalMm3(scan.stability?.dragMomentMm3 ?? 0);
             mappedOverhangs = scan.regions.map(overhangRegionToIsland);
           } else {
@@ -532,9 +529,7 @@ export function useIslands({ geom, transform, layerHeightMm, supportTips, plateZ
       // geometry, so no double mesh prep.
       if (nativeAvailable) {
         try {
-          const { invoke } = await import('@tauri-apps/api/core');
-          const scan = await invoke<OverhangScan>('scan_overhangs', {
-            positions: Array.from(world.positions),
+          const scan = await invokeSoupScan<OverhangScan>('scan_overhangs', world.positions, {
             selfSupportAngleDeg: getSettings().autoSupport?.overhangSelfSupportAngleDeg
               ?? OVERHANG_SELF_SUPPORT_ANGLE_DEG,
             pxMm: OVERHANG_FOOTPRINT_PX_MM,
