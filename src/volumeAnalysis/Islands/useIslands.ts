@@ -61,11 +61,17 @@ export function mergeOverhangRegions(
   overhang: DetectedIsland[],
 ): DetectedIsland[] {
   if (overhang.length === 0) return classified;
+  // Bounds once per region: a large underside has tens of thousands of footprint
+  // voxels, and this runs on the main thread against every voxel island.
+  const regions = overhang.flatMap((region) => {
+    const vox = region.contactVoxels;
+    return !vox || isEmptyFootprint(vox) ? [] : [{ region, bounds: footprintBounds(vox) }];
+  });
   const covered = new Set<string>();
   for (const v of classified) {
     if (v.source !== 'voxel') continue;
-    for (const o of overhang) {
-      if (overhangCoversVoxel(o, v)) {
+    for (const { region, bounds } of regions) {
+      if (overhangCoversVoxel(region, bounds, v)) {
         covered.add(v.id);
         break;
       }
@@ -129,14 +135,14 @@ export function overhangRegionToIsland(region: OverhangRegion, i: number): Detec
   };
 }
 
-/**
- * True when a voxel island's contact sits inside an overhang region's
- * projected footprint and their areas are comparable — the same physical
- * surface detected by both detectors.
- */
-function overhangCoversVoxel(region: DetectedIsland, voxel: DetectedIsland): boolean {
-  const vox = region.contactVoxels;
-  if (isEmptyFootprint(vox) || !vox) return false;
+interface FootprintBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function footprintBounds(vox: NonNullable<DetectedIsland['contactVoxels']>): FootprintBounds {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -149,9 +155,18 @@ function overhangCoversVoxel(region: DetectedIsland, voxel: DetectedIsland): boo
     if (px > maxX) maxX = px;
     if (py > maxY) maxY = py;
   }
+  return { minX, minY, maxX, maxY };
+}
+
+/**
+ * True when a voxel island's contact sits inside an overhang region's
+ * projected footprint (its XY bounds) and their areas are comparable — the
+ * same physical surface detected by both detectors.
+ */
+function overhangCoversVoxel(region: DetectedIsland, bounds: FootprintBounds, voxel: DetectedIsland): boolean {
   const cx = voxel.contact.x;
   const cy = voxel.contact.y;
-  if (cx < minX || cx > maxX || cy < minY || cy > maxY) return false;
+  if (cx < bounds.minX || cx > bounds.maxX || cy < bounds.minY || cy > bounds.maxY) return false;
   const regionArea = region.areaMm2 ?? 0;
   const voxelArea = voxel.areaMm2 ?? 0;
   if (regionArea <= 0) return false;
